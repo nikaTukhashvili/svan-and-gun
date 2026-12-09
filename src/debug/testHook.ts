@@ -159,6 +159,15 @@ declare global {
 
 export const testHookEnabled = import.meta.env.DEV || import.meta.env.MODE === 'test';
 
+/**
+ * `?lite` (dev and test builds only): leave out the valley's full-screen layers (the baked ground,
+ * light, vignette, mist and leaves). E2E tests boot with it: without a GPU (CI) those layers are
+ * most of the frame and the game crawls. Gameplay is identical; tests/e2e/visuals.spec.ts keeps the
+ * full look.
+ */
+export const liteRender =
+  testHookEnabled && typeof location !== 'undefined' && new URLSearchParams(location.search).has('lite');
+
 export function installTestHook(game: Phaser.Game): void {
   if (!testHookEnabled) return;
   window.__svan = {

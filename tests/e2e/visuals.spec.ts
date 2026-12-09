@@ -1,5 +1,6 @@
 /**
  * Visual polish (docs/VISUAL_PLAN.md): effects run without errors, and "Reduce effects" cuts them.
+ * The only spec that boots with the full look (the others use `?lite`, see helpers.ts).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { runState, startRun, trackErrors, waitForBoot } from './helpers';
@@ -19,9 +20,9 @@ async function particlesFromKills(page: Page): Promise<number> {
 
 test('kills burst into particles; "Reduce effects" emits about half as many', async ({ page }) => {
   const errors = trackErrors(page);
-  await waitForBoot(page);
+  await waitForBoot(page, { full: true });
   await page.evaluate(() => window.__svan!.meta!.setSettings({ reduceEffects: false }));
-  await startRun(page, 'long_gun');
+  await startRun(page, 'long_gun', 1, { full: true });
   const full = await particlesFromKills(page);
   await page.screenshot({ path: test.info().outputPath('full-effects.png') });
 
@@ -35,7 +36,7 @@ test('kills burst into particles; "Reduce effects" emits about half as many', as
 
 test('every creature and the boss spawn with their art, without errors', async ({ page }) => {
   const errors = trackErrors(page);
-  await startRun(page, 'long_gun');
+  await startRun(page, 'long_gun', 1, { full: true });
   await page.evaluate(() => {
     const run = window.__svan!.run!;
     run.setGodMode(true);

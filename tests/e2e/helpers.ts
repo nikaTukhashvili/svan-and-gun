@@ -14,8 +14,16 @@ export function trackErrors(page: Page): string[] {
   return errors;
 }
 
-export async function waitForBoot(page: Page): Promise<void> {
-  await page.goto('/');
+/**
+ * Tests boot with `?lite`: the valley's full-screen layers are left out, because without a GPU
+ * (CI) they make the game crawl. Pass `{ full: true }` to test the real look.
+ */
+export interface BootOptions {
+  full?: boolean;
+}
+
+export async function waitForBoot(page: Page, opts: BootOptions = {}): Promise<void> {
+  await page.goto(opts.full ? '/' : '/?lite');
   await page.waitForFunction(() => window.__svan?.ready === true || window.__svan?.bootError != null, null, {
     timeout: 20_000,
   });
@@ -36,8 +44,8 @@ export async function clickGame(page: Page, x: number, y: number): Promise<void>
 }
 
 /** Boot, then start a run with the given gun through the test hook. */
-export async function startRun(page: Page, gunId: string, seed = 1): Promise<void> {
-  await waitForBoot(page);
+export async function startRun(page: Page, gunId: string, seed = 1, opts: BootOptions = {}): Promise<void> {
+  await waitForBoot(page, opts);
   await page.evaluate(([g, s]) => window.__svan!.startRun(g as string, s as number), [gunId, seed]);
   await page.waitForFunction(() => window.__svan?.run !== undefined);
 }

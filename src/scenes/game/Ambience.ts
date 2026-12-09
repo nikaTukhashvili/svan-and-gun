@@ -13,9 +13,10 @@ import { cosmeticRng } from '../fx/cosmeticRng';
 const MIST_BLOBS = 3;
 
 export class Ambience {
-  private readonly leaves: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** All null with `?lite` (tests without a GPU): nothing is drawn. */
+  private readonly leaves: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
   private readonly mist: Phaser.GameObjects.Image[] = [];
-  private readonly light: Phaser.GameObjects.Rectangle;
+  private readonly light: Phaser.GameObjects.Rectangle | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -23,7 +24,9 @@ export class Ambience {
     private readonly bossAtSec: number,
     /** False with "Reduce effects": no leaves or mist. */
     private readonly full: () => boolean,
+    lite = false,
   ) {
+    if (lite) return;
     const cam = scene.cameras.main;
     const rng = cosmeticRng();
     this.leaves = scene.add
@@ -79,6 +82,7 @@ export class Ambience {
   }
 
   update(timeSec: number, dt: number): void {
+    if (!this.leaves || !this.light) return;
     const view = this.scene.cameras.main.worldView;
     const full = this.full();
     this.leaves.setPosition(view.x, view.y);

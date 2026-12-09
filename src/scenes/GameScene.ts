@@ -6,7 +6,7 @@ import { formatTime, toUnits, u } from '../core/math';
 import { RNG } from '../core/rng';
 import { getById } from '../data/registry';
 import type { GameData, GunDef, TimelineEvent } from '../data/types';
-import { testHookEnabled } from '../debug/testHook';
+import { liteRender, testHookEnabled } from '../debug/testHook';
 import { PlaygroundPanel, type PlaygroundController } from '../debug/playgroundPanel';
 import { Player } from '../entities/Player';
 import { BossController, type Rubble, type SummonRequest } from '../systems/boss';
@@ -277,9 +277,10 @@ export class GameScene extends Phaser.Scene {
     cam.setBounds(0, 0, this.arena.width, this.arena.height);
     cam.startFollow(this.player, true, 0.12, 0.12);
     cam.centerOn(this.player.x, this.player.y);
+    this.arena.decor.update({ x: cam.scrollX, y: cam.scrollY, width: cam.width, height: cam.height });
     // Visual polish V1: leaves, mist, vignette, and light that turns to dusk as the boss nears.
     const bossAt = d.timeline.events.find((ev) => ev.type === 'boss')?.at ?? 0;
-    this.ambience = new Ambience(this, bossAt, () => !getSave(this).state.settings.reduceEffects);
+    this.ambience = new Ambience(this, bossAt, () => !getSave(this).state.settings.reduceEffects, liteRender);
 
     const settings = getSave(this).state.settings;
     this.controls = new Controls(this, d.config.touch, settings);
@@ -456,6 +457,8 @@ export class GameScene extends Phaser.Scene {
     const py = this.player.y;
     const input = this.controls.read(px, py);
     this.lastAim = input.aimAngle;
+    // Show only the decoration near the camera (last frame's view; the margin covers the step).
+    this.arena.decor.update(this.cameras.main.worldView);
 
     if (this.ended) {
       this.cursor.draw(this.weapon, this.cursorPoint());

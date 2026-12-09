@@ -13,7 +13,7 @@ const SAMPLE_SECONDS = 10;
 
 test('120 enemies and full fire hold 55+ FPS', async ({ page }) => {
   test.setTimeout(60_000);
-  await startRun(page, 'scrap_smg');
+  await startRun(page, 'scrap_smg', 1, { full: true });
   await page.evaluate(() => window.__svan!.run!.setGodMode(true));
 
   const topUp = () =>

@@ -31,7 +31,7 @@ async function tap(page: Page, cdp: CDPSession, x: number, y: number) {
 }
 
 async function startTouchRun(page: Page, gunId: string, seed: number): Promise<CDPSession> {
-  await page.goto('/?touch');
+  await page.goto('/?touch&lite');
   await page.waitForFunction(() => window.__svan?.ready === true, null, { timeout: 20_000 });
   await page.evaluate(([g, s]) => window.__svan!.startRun(g as string, s as number), [gunId, seed]);
   await page.waitForFunction(() => window.__svan?.run !== undefined);
@@ -122,7 +122,7 @@ test('reload, dash, build sheet and pause buttons', async ({ page }) => {
 
 test('Settings > Controls cycles Auto, Touch, Keyboard and is saved', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto('/');
+  await page.goto('/?lite');
   await page.waitForFunction(() => window.__svan?.ready === true, null, { timeout: 20_000 });
   await page.evaluate(() => window.__svan!.game.scene.start('settings'));
   await page.waitForFunction(() => window.__svan!.activeScenes().includes('settings'));

@@ -12,6 +12,15 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Performance: off-screen map decoration is no longer drawn
+
+A frame profile (`tests/perf/profile.spec.ts`, local only) showed the game is light on a real GPU (2–5 ms a frame with 120 enemies), but on weak hardware (measured in software rendering) about 45% of the frame went to ~1,000 static decoration sprites (tufts, flowers, the pine and boulder rim, obstacles and their shadows) with only ~60 of them on screen: Phaser draws every visible object, on screen or not.
+
+- New `CellCuller` (`src/core/cellCuller.ts`, Phaser-free): the decoration is sorted once into a 512 px grid and only cells near the camera (128 px margin) are shown, updated when the view enters another cell. `Arena` returns it as `decor`; `GameScene` updates it every frame. The look is unchanged.
+- Result in software rendering: visible objects at idle 1,037 → 145; idle ~11 → ~16 FPS; 120-enemy fight ~9 → ~12 FPS.
+- What remains on weak hardware: the full-screen layers (baked ground ~13% of the frame, light/vignette/mist/leaves ~13%), which a GPU draws for almost nothing.
+- Tests: 6 unit tests for the culler (300 unit); every e2e spec passes one file at a time.
+
 ### Fix: CI e2e red since the valley visuals
 
 GitHub's runners have no GPU, so the browser renders in software and the valley's full-screen layers (baked ground, light, vignette, mist) slow the game to well under real time (measured locally headless: ~0.6x game seconds per wall second; ~1x with those layers hidden). Frame deltas are capped, so the game clock fell behind wall time and tests that waited fixed wall-clock times ran out (5 failures on `main`).
@@ -19,6 +28,7 @@ GitHub's runners have no GPU, so the browser renders in software and the valley'
 - New `waitGameTime(page, s)` helper in `tests/e2e/helpers.ts`: waits on the run clock, not wall time. The dash test uses it, and its hit probe is now installed before Space is pressed (key events and evaluate calls reach the page by different routes). The invulnerability test waits for `invulnerable` to clear. The Training Ground meter waits until it is still for a game second before the reset.
 - The workbench drag waits for the merge animation to end: `window.__svan.levelUpSlots()` now reports `busy`.
 - Boss victory and results timeouts raised (a 2 s retake moment plus 1.5 s on the outcome, in game time).
+- E2E tests boot with `?lite` (dev/test builds only, `liteRender` in `src/debug/testHook.ts`): no baked ground, light, vignette, mist or leaves. In software rendering that is ~50 FPS and real time against ~16 FPS for the full look. Gameplay is identical; `visuals.spec.ts` and the perf specs use the full look (`{ full: true }` in the helpers).
 - CI runs e2e with one worker (browsers no longer share the CPUs for software rendering), job timeout 15 → 25 min.
 - `E2E_NO_GPU=1` in `playwright.config.ts` renders in software locally, to reproduce CI timing.
 - No game changes. Tests: player-and-gun, boss and playground specs pass one file at a time locally in software rendering; 294 unit.

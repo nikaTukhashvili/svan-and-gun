@@ -10,6 +10,8 @@
  * same map always looks the same and the run's RNG is never touched.
  */
 import Phaser from 'phaser';
+import { CellCuller } from '../../core/cellCuller';
+import { liteRender } from '../../debug/testHook';
 import { u } from '../../core/math';
 import type { MapDef, ObstacleDef } from '../../data/types';
 import { ObstacleField } from '../../systems/obstacles';
@@ -42,12 +44,20 @@ const PINE_STEP = 76;
 /** The baked ground is drawn at this share of full resolution (soft things survive it). */
 const BAKE = 0.5;
 const BAKED_KEY = 'tex:bg:baked';
+/** Off-screen culling of the static decoration: grid cell size and the margin around the view (px). */
+const CULL_CELL = 512;
+const CULL_MARGIN = 128;
 
 export interface Arena {
   width: number;
   height: number;
   walls: Phaser.Physics.Arcade.StaticGroup;
   field: ObstacleField;
+  /**
+   * The static decoration (tufts, flowers, the rim, obstacles and their shadows), shown only near
+   * the camera: call `update(camera.worldView)` every frame.
+   */
+  decor: CellCuller<Phaser.GameObjects.Image>;
 }
 
 function seedOf(id: string): number {
@@ -68,50 +78,68 @@ export function buildArena(scene: Phaser.Scene, map: MapDef): Arena {
   // Everything flat and soft (grass, patches, paths, the rim's shade, pebbles, leaves) is baked
   // once into one half-resolution texture and drawn as a single image: hundreds of overlapping
   // soft sprites cost too much fill rate (45 → 13 FPS in the headless stress test).
+  // `?lite` (tests without a GPU) leaves the ground out: the background colour shows instead.
   const bakedKey = `${BAKED_KEY}:${map.id}`;
-  if (!scene.textures.exists(bakedKey)) bakeGround(scene, bakedKey, map, width, height, area, free);
-  scene.add
-    .image(0, 0, bakedKey)
-    .setOrigin(0)
-    .setScale(1 / BAKE)
-    .setDepth(Depth.ground);
+  if (!liteRender) {
+    if (!scene.textures.exists(bakedKey)) bakeGround(scene, bakedKey, map, width, height, area, free);
+    scene.add
+      .image(0, 0, bakedKey)
+      .setOrigin(0)
+      .setScale(1 / BAKE)
+      .setDepth(Depth.ground);
+  }
+
+  // Everything below is static: Phaser would draw all of it every frame, on screen or not, so
+  // it goes into a grid and only the cells near the camera are shown.
+  const decor = new CellCuller<Phaser.GameObjects.Image>(width, CULL_CELL, CULL_MARGIN);
+  const keep = (img: Phaser.GameObjects.Image) => decor.add(img, img.getBounds());
 
   // Crisp little things stay sprites: grass tufts and late flowers, never on an obstacle.
   const rng = cosmeticRng(seedOf(map.id) + 1);
   for (const p of scatter(rng, width, height, Math.round(area * DENSITY.tufts), 8, free(8)))
-    scene.add
-      .image(p.x, p.y, ValleyKeys.tuft)
-      .setScale(rng.range(0.8, 1.3))
-      .setRotation(rng.range(-0.3, 0.3))
-      .setAlpha(0.85)
-      .setDepth(Depth.ground + 1);
+    keep(
+      scene.add
+        .image(p.x, p.y, ValleyKeys.tuft)
+        .setScale(rng.range(0.8, 1.3))
+        .setRotation(rng.range(-0.3, 0.3))
+        .setAlpha(0.85)
+        .setDepth(Depth.ground + 1),
+    );
   for (const p of scatter(rng, width, height, Math.round(area * DENSITY.flowers), 8, free(8)))
-    scene.add
-      .image(p.x, p.y, ValleyKeys.flower)
-      .setScale(rng.range(0.8, 1.1))
-      .setTint(rng.pick([0xe8e0d0, 0xb49ad8, 0xe0a0b0]))
-      .setDepth(Depth.ground + 1);
+    keep(
+      scene.add
+        .image(p.x, p.y, ValleyKeys.flower)
+        .setScale(rng.range(0.8, 1.1))
+        .setTint(rng.pick([0xe8e0d0, 0xb49ad8, 0xe0a0b0]))
+        .setDepth(Depth.ground + 1),
+    );
 
   // The rim: boulders and pines standing half outside the map.
   for (const p of alongBorder(rng, width, height, PINE_STEP * 1.7, 6))
-    scene.add
-      .image(p.x, p.y, ValleyKeys.boulder)
-      .setScale(rng.range(0.8, 1.3))
-      .setRotation(rng.range(-0.4, 0.4))
-      .setDepth(Depth.obstacles);
+    keep(
+      scene.add
+        .image(p.x, p.y, ValleyKeys.boulder)
+        .setScale(rng.range(0.8, 1.3))
+        .setRotation(rng.range(-0.4, 0.4))
+        .setDepth(Depth.obstacles),
+    );
   for (const p of alongBorder(rng, width, height, PINE_STEP, 2)) {
     const s = rng.range(0.9, 1.5);
-    scene.add
-      .image(p.x + 10 * s, p.y + 12 * s, ValleyKeys.pine)
-      .setScale(s)
-      .setTint(0x000000)
-      .setAlpha(0.3)
-      .setDepth(Depth.shadows);
-    scene.add
-      .image(p.x, p.y, ValleyKeys.pine)
-      .setScale(s)
-      .setRotation(rng.range(0, Math.PI * 2))
-      .setDepth(Depth.obstacles);
+    keep(
+      scene.add
+        .image(p.x + 10 * s, p.y + 12 * s, ValleyKeys.pine)
+        .setScale(s)
+        .setTint(0x000000)
+        .setAlpha(0.3)
+        .setDepth(Depth.shadows),
+    );
+    keep(
+      scene.add
+        .image(p.x, p.y, ValleyKeys.pine)
+        .setScale(s)
+        .setRotation(rng.range(0, Math.PI * 2))
+        .setDepth(Depth.obstacles),
+    );
   }
 
   // Obstacles: an invisible Arcade shape for collision, a drawn image and its shadow.
@@ -123,13 +151,15 @@ export function buildArena(scene: Phaser.Scene, map: MapDef): Arena {
     const key = `${ValleyKeys.obstacle(i)}:${map.id}`;
     generateObstacleTexture(scene, key, o, size, i * 7.31);
     const drop = SHADOW_DROP[o.kind];
-    scene.add
-      .image(x + drop * 0.8, y + drop, key)
-      .setTint(0x000000)
-      .setTintMode(Phaser.TintModes.FILL)
-      .setAlpha(SHADOW_ALPHA)
-      .setDepth(Depth.shadows);
-    scene.add.image(x, y, key).setDepth(Depth.obstacles);
+    keep(
+      scene.add
+        .image(x + drop * 0.8, y + drop, key)
+        .setTint(0x000000)
+        .setTintMode(Phaser.TintModes.FILL)
+        .setAlpha(SHADOW_ALPHA)
+        .setDepth(Depth.shadows),
+    );
+    keep(scene.add.image(x, y, key).setDepth(Depth.obstacles));
 
     const shape =
       o.shape === 'circle'
@@ -141,7 +171,7 @@ export function buildArena(scene: Phaser.Scene, map: MapDef): Arena {
   });
 
   scene.physics.world.setBounds(0, 0, width, height);
-  return { width, height, walls, field };
+  return { width, height, walls, field, decor };
 }
 
 /** Bake the flat ground layers into one dynamic texture at BAKE resolution (once per map). */
