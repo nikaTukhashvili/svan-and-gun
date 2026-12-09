@@ -11,15 +11,8 @@
       "id": "flared_muzzle",
       "name": "Flared Muzzle",
       "color": "#c8a46a",
-      "base": { "bullets": 1, "spreadDeg": 8, "rangePct": -0.15 },
-      "perLevel": { "bullets": 1, "spreadDeg": 4, "rangePct": -0.07 }
-    },
-    {
-      "id": "scatter_mouth",
-      "name": "Scatter Mouth",
-      "color": "#d27b4f",
-      "base": { "bullets": 2, "damagePct": -0.3, "rangePct": -0.25 },
-      "perLevel": { "bullets": 2, "damagePct": -0.1, "rangePct": -0.08 }
+      "base": { "bullets": 1, "spreadDeg": 8, "damagePct": -0.15, "rangePct": -0.15 },
+      "perLevel": { "bullets": 1, "spreadDeg": 4, "damagePct": -0.08, "rangePct": -0.07 }
     },
     {
       "id": "choke",

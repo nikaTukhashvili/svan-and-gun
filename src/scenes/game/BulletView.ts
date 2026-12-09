@@ -1,11 +1,15 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
 import type { BulletSystem } from '../../systems/bullets';
 import { Depth } from '../depth';
 import { TextureKeys } from '../placeholderTextures';
 
 const CRIT_TINT = 0xff7a45;
 
-/** One pre-made image per bullet slot; each frame mirrors the BulletSystem state. */
+/**
+ * One pre-made image per bullet slot; each frame mirrors the BulletSystem state.
+ * Bullets take the colors of the barrel's elements and hybrids (one per bullet, in turn), so the
+ * build reads at a glance; crits stay big and orange.
+ */
 export class BulletView {
   private readonly images: Phaser.GameObjects.Image[] = [];
 
@@ -18,13 +22,18 @@ export class BulletView {
     }
   }
 
-  sync(): void {
+  sync(elementColors: readonly number[] = []): void {
     for (const b of this.system.bullets) {
       const img = this.images[b.index]!;
       if (b.active) {
         if (!img.visible) {
           img.setVisible(true);
-          if (b.crit) img.setTint(CRIT_TINT).setScale(1.5);
+          if (b.crit) img.setTint(CRIT_TINT).setTintMode(Phaser.TintModes.MULTIPLY).setScale(1.5);
+          else if (elementColors.length > 0)
+            img
+              .setTint(elementColors[b.index % elementColors.length]!)
+              .setTintMode(Phaser.TintModes.FILL)
+              .setScale(1.25);
           else img.clearTint().setScale(1);
         }
         img.setPosition(b.x, b.y);

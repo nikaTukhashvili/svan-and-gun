@@ -40,16 +40,6 @@
     "costGrowth": 1.5
   },
   {
-    "id": "bullet_speed",
-    "name": "Bullet speed",
-    "stat": "bulletSpeed",
-    "mode": "mult",
-    "perLevel": 0.05,
-    "maxLevel": 5,
-    "baseCost": 60,
-    "costGrowth": 1.5
-  },
-  {
     "id": "damage",
     "name": "Damage",
     "stat": "damage",
@@ -57,16 +47,6 @@
     "perLevel": 0.05,
     "maxLevel": 5,
     "baseCost": 120,
-    "costGrowth": 1.5
-  },
-  {
-    "id": "reload_speed",
-    "name": "Reload speed",
-    "stat": "reloadSpeed",
-    "mode": "mult",
-    "perLevel": 0.05,
-    "maxLevel": 5,
-    "baseCost": 80,
     "costGrowth": 1.5
   },
   {

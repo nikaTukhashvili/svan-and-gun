@@ -99,9 +99,9 @@ The Svan has a small set of base stats. Market buffs raise them permanently, and
 | Defence (armour) | 0 | Flat damage taken off each hit (at least 1 damage always gets through) | Yes |
 | Move speed | 5 units/s | Walking speed | Yes |
 | Fire rate | ×1.0 | Multiplies the gun's shots per second | Yes |
-| Bullet speed | ×1.0 | Multiplies projectile speed and range | Yes |
+| Bullet speed | ×1.0 | Multiplies projectile speed and range | No (only the Rifled Crown muzzle raises it, since 2026-11-24) |
 | Damage | ×1.0 | Multiplies all gun damage | Yes |
-| Reload speed | ×1.0 | Reload time = gun reload time ÷ reload speed (higher is faster) | Yes |
+| Reload speed | ×1.0 | Reload time = gun reload time ÷ reload speed (higher is faster) | No (Quick Hands and the Hat of Focus, since 2026-11-24) |
 | Pickup radius | 2 units | How far away scrap and items are pulled in | Yes |
 | HP regen | 0 HP/s | Slow healing over time | Yes |
 | Invulnerability after hit | 0.5 s | Short window after a hit with no further damage | No |
@@ -115,6 +115,7 @@ The Svan has a small set of base stats. Market buffs raise them permanently, and
 | Aim | Mouse |
 | Shoot | Hold left mouse button (auto-fire can be turned on in settings) |
 | Reload | R, or automatic when the magazine is empty |
+| Dash | Space (or Shift) |
 | Build sheet (perks picked, stats, gun; pauses the run) | C |
 | Pause | Esc |
 
@@ -128,6 +129,7 @@ Phones and tablets are played in landscape with two virtual sticks. Each stick a
 | Aim | Right thumb anywhere on the right half; with no right thumb, the gun faces the way the player walks |
 | Shoot | Push the aim stick past about a third of its range (auto-fire in settings shoots without it) |
 | Reload | RELOAD button on the right edge, or automatic when empty |
+| Dash | DASH button on the right edge, below RELOAD |
 | Build sheet | BUILD button on the right edge; Close button on the sheet |
 | Pause | II button; the run also pauses when the phone is turned upright |
 
@@ -141,11 +143,11 @@ Phones and tablets are played in landscape with two virtual sticks. Each stick a
 - Armour is therefore a soft counter to many small hits (Scrap SMG, pellets) and weak against the Long Gun and elements.
 - A crit deals ×2 damage.
 
-**Dodge roll:** not built in Phase 1. Decide after the first playtest whether the game needs it.
+**Dash** (decided 2026-12-09, replaces the open "dodge roll" question; makes movement more dynamic): a short burst of speed (3.5 units in 0.18 s) the way the player is walking, or the way the gun aims when standing still. During the dash the player **ignores hits**, so a well-timed dash goes through an enemy, a shot or a boss slam ring. It also breaks free of a Rokapi slow. Cooldown 2.5 s from the start of the dash; a thin bar under the HP bar fills up and turns bright when it is ready. Walls and obstacles still stop it. Numbers: `config.json > dash`. A tutorial prompt at 0:22 introduces it.
 
 ## Gun system
 
-The player picks one of three guns at the start of a run and keeps it to the end. Each gun has two parts. The **Core** sets base stats and how the gun feels. The **Barrel** holds coloured modules that change each bullet; modules placed next to a match **fuse** into a stronger one. The **Muzzle** at the end shapes the shot with trade-offs. Level-ups bring new modules, support perks and Core Tiers.
+The player picks one of three guns at the start of a run and keeps it to the end. Each gun has two parts. The **Core** sets base stats and how the gun feels. The **Barrel** holds coloured modules that change what happens on a hit; two maxed elements can be mutated into a hybrid. The **Muzzle** at the end shapes the shot with trade-offs. Level-ups bring new modules and pieces, upgrades of the ones the gun has, and magazine work.
 
 ### Starting guns (Cores)
 
@@ -162,84 +164,72 @@ The player picks one of three guns at the start of a run and keeps it to the end
 | Built-in trait | Pierces 1 enemy | Strong knockback | Every 10th bullet is a free crit |
 | On-hit mods per trigger pull | Every hit | Once per enemy per trigger pull (see the pellet rule below) | Every hit |
 
-The Core itself can be improved during a run with **Core Tier** upgrades (Tier I to V). Each tier adds +10% damage and +5% fire rate to that gun (Tier V = +40% damage, +20% fire rate).
+The Core does not change during a run. (Core Tier, a plain +10% damage / +5% fire rate card, was removed on 2026-12-09: it was the kind of stat card the Gear section replaced with named items.)
 
 **Pellet rule.** All pellets from one trigger pull are one volley. On-hit mods (elements, Ricochet, Split Shot) trigger at most once per enemy per volley, on the first pellet that hits it. The other pellets deal damage only. This stops the Double Barrel from applying effects 6× as often as the other guns, with no hidden chance rolls.
 
-### Barrel: fusion (decided 2026-11-20, replaces slot order, operators, levels and the magazine)
+### Barrel (decided 2026-11-20; a set of modules since 2026-12-09)
 
-The barrel is a row of slots. Each slot holds one **module**. Where a module sits does not change what it does to a bullet; what matters is **what it sits next to**: fittings change their neighbours, and two maxed elements side by side can be mutated into a hybrid.
+The barrel is a row of slots. Each slot holds one **module**, and the barrel is a **set**: where a module sits changes nothing, and it never holds two of the same module.
 
-**Barrel length and twist depend on the gun** (`guns.json` > barrel). No gun has more than 12 slots. Slots open with level (`config.slots.barrelUnlockLevels`: 4 at the start, then one more at levels 4, 7, 10 and 13), so space stays scarce and growth stays visible. The list is an unlock *order* (revised 2026-11-21 after code review): a crit chamber opens first so the gun's twist works from level 1, and the two halves of a Double Barrel take turns, so neither half is ever fully locked.
+**Barrel length and twist depend on the gun** (`guns.json` > barrel). Every gun has **6 slots** (2026-12-09, were 8 / 8 / 7): with no duplicates there are only 7 different modules (4 elements, 3 grey), and a Mutation turns two into one, so bigger barrels could never fill. With 6, what to keep is a choice. No gun may have more than 12 slots. **Every slot is open from the start** (2026-12-09: the level locks were removed because a locked slot did nothing but show "Lv 7"; the barrel fills up through level-ups anyway).
 
 | Gun | Barrel | Twist |
 | --- | --- | --- |
-| Long Gun | 8 | None in the barrel: its strength is 3 muzzle slots (see Muzzle). The old "last slot ×2" twist is gone |
-| Double Barrel | 8, as two halves of 4 | **Two barrels:** trigger pulls alternate between the halves; nothing fuses or boosts across the gap |
-| Scrap SMG | 6 + crit chamber | **Crit chamber:** the last slot works only on crit bullets (every 10th), ×3 |
+| Long Gun | 6 | None in the barrel: its strength is 3 muzzle slots (see Muzzle). The old "last slot ×2" twist is gone |
+| Double Barrel | 6 | None in the barrel: its identity is the core (6 pellets, strong knockback, 2 shells) and the Grenade Mag it starts with. The old split into two alternating halves was removed on 2026-12-09: both halves shared one muzzle, so it only meant half the slots per shot |
+| Scrap SMG | 5 + crit chamber | **Crit chamber:** the last slot works only on crit bullets (every 10th), ×3 |
 
 **Module families**
 
 | Family | Modules | Grows by |
 | --- | --- | --- |
-| Element (colour) | Ember Shot (fire, red), Venom Shot (poison, green), Thunder Spark (lightning, yellow), Frost Shot (frost, blue; added 2026-11-21) | Dropping the same element on it, up to tier III. Two different elements at III can be mutated into their hybrid |
-| Hybrid (mixed colour) | Plasma = fire + lightning (orange), Brimstone = fire + poison (amber), Blight Arc = poison + lightning (teal), Steam = fire + frost (pale), Frostbite = poison + frost (violet), Hailstorm = lightning + frost (ice blue) | Never: made at tier III by a Mutation, then final. Never offered as a card |
-| Grey | Twin Shot, Ricochet, Long Rifling, Piercing Bore, Heavy Slug, Split Shot | Dropping the same module on it (no cap) |
-| Fitting (directional) | Booster ▶, ◀ Booster, ◀ Brace ▶, Overcharger, Siphon | Never |
+| Element (colour) | Ember Shot (fire, red), Venom Shot (poison, green), Thunder Spark (lightning, yellow), Frost Shot (frost, blue; added 2026-11-21) | Its next card, up to level III. Two different elements at III can be mutated into their hybrid |
+| Hybrid (mixed colour) | Plasma = fire + lightning (orange), Brimstone = fire + poison (amber), Blight Arc = poison + lightning (teal), Steam = fire + frost (pale), Frostbite = poison + frost (violet), Hailstorm = lightning + frost (ice blue) | Made at level I by a Mutation; then its card (offered once owned) upgrades it, up to III. Never a new card |
+| Grey | Ricochet, Piercing Bore, Split Shot | Its next card, up to level III |
 
-**Upgrades and Mutation** (revised 2026-11-21 after playtest: automatic merging took control away, and hybrids came too early and too strong)
+**The barrel decides what happens on a hit; the muzzle decides the shape of the shot** (declutter, 2026-11-24). Twin Shot, Long Rifling and Heavy Slug were removed because they did the same job as muzzle pieces (Flared Muzzle, Rifled Crown, Heavy Crown). **Fittings** (Booster ▶, ◀ Brace ▶, Overcharger, which made their neighbours stronger or weaker) were removed on 2026-12-09 to streamline the barrel: placement puzzles added clutter without adding new effects.
 
-- **Nothing merges by itself.** Two modules side by side stay two modules, even two Ember Shots, even Ember next to Thunder.
-- **Upgrade:** a module card dropped **onto** the same module raises it one tier (Ember I → Ember II). A new card is tier 1.
-- **Elements stop at tier III** (`config.slots.maxElementTier`; lowered from V on 2026-11-21 because mutations came too late). Grey modules have no cap. Fittings never upgrade.
-- **Mutation:** a **Favor of the Gods** card. Dragged onto two **different elements side by side, both at tier III**, they become their **hybrid** in one slot and the other slot empties. Over the right half of a slot it pairs with the right neighbour, over the left half with the left one. It is only offered when such a pair exists.
-- **Hybrids are final:** made at tier III, they never upgrade or mutate again (one mutation for now; more may come later).
-- Numbers grow with tier by a formula per module: value = base + perTier × (tier − 1) (`barrelMods.json` > base, perTier). Counts (chains, bounces, shards, bullets, stacks) are rounded.
+**One rule for every gun part** (decided 2026-12-09, review of the upgrade system)
 
-**Placing and moving** (drag and drop)
+- **One max level, III** (`config.slots.maxLevel`), for elements, hybrids, grey modules, muzzle pieces and support perks. Levels are shown the same way everywhere: a roman numeral, and "III MAX" at the top. (Elements were already capped at III; grey modules and muzzle pieces had no cap, Core Tier went to V.)
+- **A card for something the gun has always upgrades it** (+1 level), wherever it is dropped. A maxed thing's card is never offered, and Fission skips it. There are never two of the same module or piece.
+- **Mutation:** a **Favor of the Gods** card that names its hybrid ("Plasma: Ember Shot III + Thunder Spark III"). Any two **different elements at level III**, wherever they sit, become their **hybrid at level I** in the first of the two slots; the other slot empties. It applies on click. It is offered only while the barrel does not hold that hybrid yet.
+- **Hybrids grow** (2026-12-09; they used to be final): a hybrid's level I has the numbers it used to be made with at tier III, so a fresh hybrid is as strong as before, and its cards take it to III.
+- Numbers grow with level by a formula per module: value = base + perTier × (level − 1) (`barrelMods.json` > base, perTier). Counts (chains, bounces, shards, bullets, stacks) are rounded.
 
-- The player **drags** a module card onto a barrel slot (clicking the card, then a slot or its number key, also works).
-- On the same module (below its max) it **upgrades** it, with a flash. An empty slot takes it. On a different module (or a maxed one) it is **inserted**: the modules on one side slide one slot towards the nearest empty slot in the same half (right first, never into a locked slot).
-- When a barrel half is full, a drop on a different module **replaces** it (asks for a second click).
-- Dragging a module inside the barrel only moves it (or swaps it with the module there).
-- While dragging, the slot under the pointer shows exactly what will happen.
+**Placing** (since 2026-12-09)
 
-**Fittings** multiply the strength of their neighbours in the same half of the barrel. A fitting next to an empty slot or another fitting does nothing.
+- An **upgrade** card or a **Mutation** applies on click (or its number key); the slot flashes.
+- A **new** module clicked goes into the first empty slot. With the barrel full, the player clicks the module to replace (asks for a second click).
+- Any card can also be **dragged** onto the barrel; the slot under the pointer shows what will happen. A new module dropped on another module replaces it (asks for a second click).
+- Modules are not moved around any more: position changes nothing. (Insert-and-slide and moving were removed with adjacency.)
 
-| Fitting | Left neighbour | Right neighbour |
+**Each element has one job, and you can see it** (element rework, 2026-12-09): Ember **builds up and explodes**, Venom **weakens and spreads**, Thunder **chains**, Frost **slows and freezes**. Bullets take the colors of the barrel's elements and hybrids. Burning enemies glow orange with one flame per stack, and pulse one stack before they ignite. Poisoned enemies turn green and bubble, with a ring at their feet while Venom weakens them; the poison visibly jumps to its new hosts on death. Damage numbers take their element's color (burn orange, poison green, lightning yellow, ignite big red-orange), and ignites and spreads have their own sounds.
+
+**Modules at level I** (numbers from `barrelMods.json`; on-hit effects follow the pellet rule)
+
+| Module | Level I | Each extra level |
 | --- | --- | --- |
-| Booster ▶ | — | +40% |
-| ◀ Booster | +40% | — |
-| ◀ Brace ▶ | +20% | +20% |
-| Overcharger | +100% | −50% |
-| Siphon | −40% | +80% |
-
-**Modules at tier 1** (numbers from `barrelMods.json`; on-hit effects follow the pellet rule; hybrids are made at tier III, so their "each extra tier" column is how they get there)
-
-| Module | Tier 1 | Each extra tier |
-| --- | --- | --- |
-| Ember Shot (fire) | Each hit adds a burn stack: 3 damage per second for 3 s, up to 5 stacks | +2 max stacks |
-| Venom Shot (poison) | Poisons for 8 damage per second for 6 s (does not stack); on death it spreads once to 2 enemies within 3 units | +1 spread target |
+| Ember Shot (fire) | **Builds up and explodes.** Each hit adds a burn stack: 3 damage per second per stack for 3 s. At 5 stacks the burn **ignites**: 24 damage to every enemy within 2.5 units (the target too, ignoring defence), then the stacks reset and build up again. Rewards fast guns and focus fire. Only Ember's own burn ignites; hybrid burns don't, unless Ember is also on the enemy (burns merge, so it ignites at the merged stack cap) | +0.75 burn per stack, +8 ignite damage, +0.25 ignite radius |
+| Venom Shot (poison) | **Weakens and spreads.** Poisons for 6 damage per second for 6 s (does not stack). A poisoned enemy takes **+15% damage** from everything else (hits, chains, burn, bursts). On death the poison spreads once to 2 enemies within 3 units, keeping the weakening. Rewards slow, heavy guns and crowds | +1.5 poison, +5% weakening, +1 spread target, +0.25 spread radius |
 | Thunder Spark (lightning) | Each hit chains to 2 more enemies within 4 units for 50% damage | +1 chain |
 | Frost Shot (frost) | Each hit adds a chill stack: −10% speed per stack for 2 s, up to 5. At 5 stacks the enemy **freezes** for 1 s (no movement, no attacks, harmless to touch) and takes +30% hit damage while frozen (shatter). After a freeze it cannot freeze again for 3 s (`config.combat.freezeImmunitySec`); chill never slows by more than 70% (`maxChillSlow`). The boss is slowed but never frozen | +2% slow, +0.2 s freeze, +10% shatter |
-| Plasma (fire + lightning) | Chains to 2 enemies for 60% damage; every enemy it reaches burns (4 per second, 3 s) | +1 chain, +1.5 burn |
-| Brimstone (fire + poison) | Hits burn (4/s) and poison (9/s); an enemy that dies burning and poisoned bursts for 20 damage in 2.5 units | +1.5 burn, +3 poison, +8 burst |
-| Blight Arc (poison + lightning) | Chains to 2 enemies for 60% damage and poisons every enemy it reaches (9/s, 6 s) | +1 chain, +3 poison |
-| Steam (fire + frost) | Burns (4/s) and chills (freezes at 4 stacks); an enemy that freezes bursts in steam for 25 damage in 2.5 units | +1.5 burn, +10 burst |
-| Frostbite (poison + frost) | Poisons (9/s, 6 s) and chills; poison deals ×2 damage to chilled or frozen enemies | +3 poison, +0.25 multiplier |
-| Hailstorm (lightning + frost) | Chains to 2 enemies for 60% damage and chills every enemy it reaches (freezes at 4 stacks) | +1 chain, +2% slow |
-| Twin Shot | Fires 2 bullets at 65% damage each | +1 bullet every 2 tiers |
+| Plasma (fire + lightning) | Chains to 4 enemies for 70% damage; every enemy it reaches burns (7 per second, 3 s) | +1 chain, +1.5 burn |
+| Brimstone (fire + poison) | Hits burn (7/s) and poison (15/s); an enemy that dies burning and poisoned bursts for 36 damage in 3 units | +1.5 burn, +3 poison, +8 burst |
+| Blight Arc (poison + lightning) | Chains to 4 enemies for 70% damage and poisons every enemy it reaches (15/s, 6 s) | +1 chain, +3 poison |
+| Steam (fire + frost) | Burns (7/s) and chills (freezes at 4 stacks); an enemy that freezes bursts in steam for 45 damage in 3 units | +1.5 burn, +10 burst |
+| Frostbite (poison + frost) | Poisons (15/s, 6 s) and chills; poison deals ×2.5 damage to chilled or frozen enemies | +3 poison, +0.25 multiplier |
+| Hailstorm (lightning + frost) | Chains to 4 enemies for 70% damage and chills every enemy it reaches (freezes at 4 stacks) | +1 chain, +2% slow |
 | Ricochet | Bullet bounces to 1 nearby enemy | +1 bounce |
-| Long Rifling | Bullet speed +50%, range +30% | +20% speed |
 | Piercing Bore | Passes through +1 enemy | +1 pierce |
-| Heavy Slug | Damage +40%, fire rate −15%, more knockback | +15% damage |
 | Split Shot | On hit, splits into 3 shards at 30% damage | +1 shard |
 
-- **No slot order.** Every module applies to every bullet of its barrel half. Loop guard: shards from Split Shot carry element and hybrid effects but never split or bounce again (the bullet caps still apply).
+- **No slot order.** Every module applies to every bullet. Loop guard: shards from Split Shot carry element and hybrid effects but never split or bounce again (the bullet caps still apply).
 
 ### Muzzle (decided 2026-11-21)
 
-Every gun ends in a few **muzzle slots**. A muzzle piece shapes the shot (bullet count, spread, range, speed) and always has an **upside and a downside**. All muzzle pieces on a gun **stack** on every shot. Dragging a muzzle card onto a piece of the **same type** upgrades it one level instead of taking another slot (Flared Muzzle → Flared Muzzle II); there is no fusing between muzzles.
+Every gun ends in a few **muzzle slots**. A muzzle piece shapes the shot (bullet count, spread, range, speed) and always has an **upside and a downside**. All muzzle pieces on a gun **stack** on every shot. A card for a piece the gun already has upgrades it one level instead of taking another slot (Flared Muzzle → Flared Muzzle II); there is no fusing between muzzles.
 
 | Gun | Muzzle slots |
 | --- | --- |
@@ -251,8 +241,7 @@ First muzzle pieces (numbers to tune):
 
 | Muzzle | Upside | Downside |
 | --- | --- | --- |
-| Flared Muzzle | +1 bullet | +8° spread, −15% range |
-| Scatter Mouth | +2 bullets | −30% damage per bullet, −25% range |
+| Flared Muzzle | +1 bullet (+1 per level) | +8° spread, −15% damage per bullet, −15% range (Scatter Mouth was merged into it on 2026-11-24) |
 | Choke | −50% spread, +20% range | −10% fire rate |
 | Compensator | +20% fire rate | +6° spread |
 | Heavy Crown | +25% damage | −20% bullet speed |
@@ -262,7 +251,7 @@ First muzzle pieces (numbers to tune):
 - **Stacking:** across pieces, bullet counts and spread degrees add and percentages add up (two −15% range = −30%). Every stat has a floor so stacking downsides never breaks the gun (range at least 30% of base, fire rate at least 50%, damage at least 25%).
 - Extra bullets fan out evenly across the spread; on the Long Gun (0° spread) an added bullet uses a small minimum fan, so Flared on the Long Gun gives a narrow volley.
 - Extra bullets from muzzles count as one volley with the shot, so the pellet rule applies (on-hit effects once per enemy per volley).
-- **Levels, no cap:** a muzzle card dropped on the same piece raises its level. Upside and downside both grow by formula, base + perLevel × (level − 1), with the downside growing slower than the upside, so upgrading is worth it but never free. Dropped on a different piece it replaces it (with a confirm); dropped on an empty slot it is fitted at level 1. The same type can still sit in two slots if the player chooses.
+- **Levels up to III** (like every gun part): a card for a fitted piece raises its level, wherever it is dropped (or on click). Upside and downside both grow by formula, base + perLevel × (level − 1), with the downside growing slower than the upside, so upgrading is worth it but never free. A new piece goes into the first empty slot, or replaces the piece it is dropped on (with a confirm). The muzzle never holds two of the same piece (since 2026-12-09).
 - No fusing: muzzle pieces never merge with each other or with barrel modules.
 - **Source:** level-up cards (a new card type, Muzzle), since they are part of the gun. Placed by dragging onto a muzzle slot on the level-up screen, which shows the muzzle slots after the barrel. A full muzzle row replaces a piece (with a confirm).
 - All muzzle slots are open from the start.
@@ -287,7 +276,7 @@ The magazine and its slots are gone. Its mods became **support perks**: simple u
 
 ## Gear: items (decided 2026-11-21, replaces run stat perk cards)
 
-Plain stat cards ("+10% speed, +8% fire rate") tell the player nothing about what they are building. Run stats now come from **named items** that the Svan finds and wears: *I found Boots of Speed and a Lightning Chokha* reads as a build. Level-up cards stay for the **gun** (barrel modules, support perks, Core Tier); chests and elites give **gear**. The two never share a hand.
+Plain stat cards ("+10% speed, +8% fire rate") tell the player nothing about what they are building. Run stats now come from **named items** that the Svan finds and wears: *I found Boots of Speed and a Lightning Chokha* reads as a build. Level-up cards stay for the **gun** (barrel modules, muzzle pieces, support perks); chests and elites give **gear**. The two never share a hand.
 
 Items last for one run, like everything except silver.
 
@@ -300,11 +289,11 @@ Items last for one run, like everything except silver.
 | Boots | Movement | Boots of Speed, Boots of Pursuit (pickup radius) |
 | Chokha | Toughness, elements | Iron Chokha (armour), Lightning Chokha, Ember Chokha, Venom Chokha, Frost Chokha |
 | Svan Hat | Growth, utility | Hunter's Hat (scrap gain), Hat of Focus (reload speed) |
-| Ring (×2) | Offence | Ring of Fury (damage), Quick Ring (fire rate), Far Ring (bullet speed) |
-| Cloak | Survival | Cloak of the Hearth (HP regen), Wolf Cloak (max HP) |
+| Ring (×2) | Offence | Ring of Fury (damage), Quick Ring (fire rate) |
+| Cloak | Survival | Cloak of the Hearth (HP regen), Burka (max HP; the Georgian felt cloak, was Wolf Cloak) |
 
-- **Element themes** (Ember, Venom, Lightning, Frost) strengthen that element's barrel modules and their hybrids, like a fitting does (+20% = their numbers ×1.2; Plasma gets both the fire and the lightning bonus). Gear then nudges which modules the player goes for.
-- Extra stats are drawn from the general stat list (move speed, damage, fire rate, reload speed, bullet speed, pickup radius, max HP, HP regen, armour, scrap gain), never the same stat as the main theme.
+- **Element themes** (Ember, Venom, Lightning, Frost) strengthen that element's barrel modules and their hybrids (+20% = their numbers ×1.2; Plasma gets both the fire and the lightning bonus). Gear then nudges which modules the player goes for.
+- Extra stats are drawn from the stats a player feels (move speed, damage, fire rate, max HP, HP regen, armour), never the same stat as the main theme. Reload speed, bullet speed, pickup radius and scrap gain were dropped from the extras on 2026-11-24: each already had two or more other sources, and scrap gain added to the many level-ups. Far Ring (bullet speed) went for the same reason.
 - All themes, stats and numbers live in data (`items.json`), so they can be tuned in the Training Ground.
 
 **Item level, no cap.** Like barrel modules, an item's numbers are base + perLevel × (level − 1). Rarity follows from the level, so an item found early can grow into a good one:
@@ -321,7 +310,7 @@ There is no level cap: a run is about 6 minutes, so few items should go past lev
 
 | Legendary | Slot | Passive |
 | --- | --- | --- |
-| Hat of the Tower Keeper | Svan Hat | After standing still for 1 s: +30% damage until you move |
+| Hat of the Tower Keeper | Svan Hat | After standing still for 1 s: +30% damage until you move (main stat: damage, was reload speed until 2026-11-24) |
 | Wolf-pelt Cloak | Cloak | A kill gives a short burst of move speed |
 | Ring of the Ember Smith | Ring | Ember Shot and Fire hybrids count as one tier higher |
 | Chokha of the Feast | Chokha | Scrap pickups heal 1 HP |
@@ -346,7 +335,7 @@ Aim for 8–10 chests in a full run: enough to fill the 6 slots and still upgrad
 - A chest has its own screen (not the level-up path flow). Level-ups queued at the same time are shown first.
 - A second ring goes into the empty ring slot; with both full, a new ring replaces the weaker one.
 
-**Build sheet (C)** shows a paper doll with the 6 equipment slots (name, level, rarity colour), each item's stats and passive, the stats, Tinker picks, magazine work, and the gun drawn as core → barrel → muzzle. The HUD shows legendary passives at work (Tower Keeper bonus, Wolf Pelt burst, Mountain Runner charge).
+**Build sheet (C)** shows a paper doll with the 6 equipment slots (name, level, rarity colour), each item's stats and passive, the stats, the Fission orbs picked up (what each one upgraded), magazine work, and the gun drawn as core → barrel → muzzle. The HUD shows legendary passives at work (Tower Keeper bonus, Wolf Pelt burst, Mountain Runner charge).
 
 ## In-run progression and roguelike elements
 
@@ -354,8 +343,10 @@ Killed enemies drop **scrap** (XP). Each full scrap bar is a level-up: the game 
 
 | Path | Offers |
 | --- | --- |
-| **Favor of the Gods** | Elements (Ember Shot, Venom Shot, Thunder Spark, Frost Shot) and **Mutation** (two maxed elements → their hybrid, offered only when possible). The blessings (run stat cards) were removed on 2026-11-22: run stats come from items |
-| **Gunsmith** | Grey barrel modules, fittings, muzzle pieces, magazine work (the support perks), Core Tier, Tinker |
+| **Favor of the Gods** | **What happens on a hit:** elements (Ember Shot, Venom Shot, Thunder Spark, Frost Shot), upgrades of hybrids the gun has, grey barrel modules (Ricochet, Piercing Bore, Split Shot), and **Mutations** (two maxed elements → their hybrid, offered only when possible). The blessings (run stat cards) were removed on 2026-11-22: run stats come from items |
+| **Gunsmith** | **The shape of the shot and how the gun handles:** muzzle pieces and magazine work (the support perks) |
+
+The paths were split by job on 2026-12-09 (grey modules moved to the Gods, Core Tier was removed), matching "the barrel decides what happens on a hit; the muzzle decides the shape of the shot". A path with nothing left to offer is not shown; if neither has anything (everything maxed), the level-up passes without a screen.
 
 - Choosing a path is a commitment for that level-up: there is no going back to look at the other path. The reroll redraws the 3 cards within the chosen path.
 - Chests do not use this flow: they open the gear screen (see Gear).
@@ -365,18 +356,34 @@ Killed enemies drop **scrap** (XP). Each full scrap bar is a level-up: the game 
 
 | Card type | Example | Shown when |
 | --- | --- | --- |
-| New module (element, grey or fitting) | Ember Shot | Always (no cap; a module that would fuse with one in the barrel is 3× as likely and marked CAN FUSE) |
-| Support perk | Quick Hands level 2 | Below its max level |
-| Muzzle piece | Flared Muzzle | Always (onto the same piece it upgrades it; a full muzzle row otherwise means replacing one) |
-| Core Tier | Long Gun Tier II | Below Tier V |
-| Tinker | 2 random +1 tiers for modules in the barrel (the same one can get both) | The barrel has a module (not a fitting) |
+| New module (element or grey) | Ember Shot | While the barrel does not hold it |
+| Module upgrade (element, grey or hybrid) | Ember Shot → II | The barrel holds it below III (3× as likely as a new card) |
+| Mutation | Plasma: Ember Shot III + Thunder Spark III | Two different maxed elements, and the barrel does not hold that hybrid |
+| Muzzle piece, new or upgrade | Flared Muzzle → II | Not fitted, or fitted below III (an upgrade is 3× as likely) |
+| Magazine work (support perk) | Quick Hands → II | Below III |
 
 - Scrap needed to go from level L to L+1: `5 + 10 × (L − 1)`, so 5, 15, 25, 35… (tune in playtest). Totals: level 5 at 80 scrap, level 10 at 405, level 15 at 980, level 18 at 1,445. A run should yield roughly 1,200–1,500 scrap before the boss, which gives level 15–18 by the boss.
 - The curve is linear on purpose: the earlier +40% per level curve needed 3,800 scrap for level 18, so late level-ups would barely have happened.
 - Rerolls: 1 per run by default; the market can add more.
 - Card weights are per type and shared by that type's cards (`cards.json` > typeWeights), so support perks stay a real option however many modules there are. Run stats (move speed, damage, fire rate…) are no longer cards: they come from items (see Gear).
-- Level-up cards have no rarity: module strength comes from fusing, support perks from their level. Rarity belongs to items.
+- Level-up cards have no rarity: strength comes from levels. Rarity belongs to items.
 - Multiple level-ups from one pickup are shown one after another.
+
+### Fission (decided 2026-11-24, replaces the Tinker card)
+
+A **Fission orb** (borrowed from Ball x Pit) is a rare drop that upgrades what the player already owns, at random. It replaces the Tinker level-up card: level-ups stay pure choices, and the random jackpot moves to the map, where picking it up is a moment of its own.
+
+- **Drops:** about one a minute. No orb from ordinary kills before 0:50. After an orb drops, kills cannot drop the next one for 55 s; then each kill has a 2% chance, and the first kill after 80 s always drops one (a pity timer). **Every elite drops one** (it restarts the gap). None from 5:20 on (the boss fight). Roughly 5–6 orbs per run.
+- **Picking one up** gives **1–5 upgrades** (1: 35%, 2: 30%, 3: 20%, 4: 10%, 5: 5%), each a +1 to a random thing the player owns that can still go up:
+  - barrel modules (hybrids included): +1 level, up to III;
+  - muzzle pieces: +1 level, up to III;
+  - support perks: +1 level, up to their max;
+  - worn items: +1 level (reaching level 3 or 5 rolls the extra stat, as a chest upgrade does).
+- Every eligible thing is equally likely, and the same one can be hit more than once.
+- **No pause:** it applies on the spot, and a banner lists what went up ("FISSION ×3: Ember Shot III · Quick Hands II · Burka Lv 4"). With nothing that can go up, the orb gives 25 scrap instead.
+- The build sheet lists every orb and what it upgraded. The Training Ground has a "Drop Fission orb" button.
+- Numbers live in `drops.json > fission`.
+- **Not built yet:** Fusion (two maxed modules sharing one slot) and gear evolution (two maxed items becoming a legendary) are still open ideas.
 
 **Drops on the map**
 
@@ -455,14 +462,14 @@ The player brings silver home from every run, won or lost, and spends it at the 
 | Defence | +1 armour | 5 | 120 |
 | Walk speed | +3% | 5 | 80 |
 | Shooting speed | +4% fire rate | 5 | 100 |
-| Bullet speed | +5% | 5 | 60 |
 | Damage | +5% | 5 | 120 |
-| Reload speed | +5% | 5 | 80 |
 | Pickup radius | +10% | 5 | 40 |
 | HP regen | +0.2 HP/s | 3 | 150 |
 | Scrap gain | +5% XP | 5 | 100 |
 | Reroll | +1 level-up reroll per run | 3 | 200 |
 | Second wind | Revive once per run at 50% HP | 1 | 1,000 |
+
+Bullet speed and Reload speed were removed on 2026-11-24 (the declutter). A save that had bought them gets the silver back when it loads.
 
 **Silver income** (tune so an average run buys 1–2 cheap buffs)
 
@@ -474,7 +481,7 @@ The player brings silver home from every run, won or lost, and spends it at the 
 
 - Score = kills + 25 per elite + 500 for the boss + 2 per second survived + 1,000 for victory.
 - A local top-10 table is saved with the score, gun used, time, result (win or loss) and date.
-- The results screen shows the score, a "New best!" badge, kills, time, level reached, the final gun build and silver earned.
+- The results screen shows the score, a "New best!" badge, kills, time, level reached, the final gun build, silver earned and a **damage breakdown**: the share of the run's damage from each source (the gun's own bullets, Split Shot shards, Ricochet, lightning chains, burn, poison, bursts, Grenade Mag, powder barrels), biggest first. The build sheet shows the same breakdown so far (2026-12-09).
 
 **Saved between sessions:** silver balance, buff levels, high-score table, settings. Saved locally (a save file); there are no online features in Phase 1.
 
@@ -487,10 +494,10 @@ Phase 1 UI is plain and functional: text, boxes and bars, with no art. It needs 
 | Main menu | Start, Market, High Scores, Settings; silver balance shown (no Quit: it is a browser game) | Any of these |
 | Gun select | 3 guns with stats and trait, Start button | Run |
 | HUD (in run) | HP bar, ammo count + reload ring at the cursor, scrap bar + level, timer, kill count, silver, owned mods (slot icons) | Level-up, Pause |
-| Level-up | Game paused; 3 cards with type, rarity and effect; Reroll button; the gun's barrel shown in colour; a module card is placed by choosing a slot, with a preview of what will fuse; click two slots to swap | Back to the run |
+| Level-up | Game paused; pick a path, then 1 of 3 cards; Reroll button; the gun shown in colour (core, barrel, muzzle); upgrades and Mutations apply on click, a new module or piece fills an empty slot (or replaces one, with a preview) | Back to the run |
 | Boss bar | Boss name and HP bar across the top, with phase markers |  |
 | Pause | Resume, Settings, Quit run (counts as a loss, keeps silver) | Run, Main menu |
-| Results | Victory or defeat, score, "New best!", stats, final gun build, silver earned | Market, Main menu, Retry |
+| Results | Victory or defeat, score, "New best!", stats, final gun build, silver earned, damage breakdown | Market, Main menu, Retry |
 | Market | Buff list with level, next effect, cost; Buy; Refund all | Main menu |
 | High scores | Top 10 table | Main menu |
 | Settings | Volume, auto-fire on/off, screen shake on/off, fullscreen on/off | Back |
@@ -504,7 +511,7 @@ Phase 1 is one free roam level, start to finish, with placeholder visuals. It is
 - 1 free roam map (Level 1, "Return from the Hunt"), placeholder blocks and simple obstacles
 - Player movement, mouse aim, shooting, ammo and reload
 - 3 starting guns (Long Gun, Double Barrel, Scrap SMG)
-- Barrel fusion (elements, hybrids, grey modules, fittings), support perks and Core Tiers
+- Barrel modules (elements, hybrids, grey modules), muzzle pieces and support perks, all levelling to III
 - Scrap, level-up cards, rerolls, drops
 - 5 enemy types, elites, the Devi Chieftain boss
 - Data-driven difficulty timeline
@@ -525,7 +532,7 @@ Phase 1 is one free roam level, start to finish, with placeholder visuals. It is
 
 - [ ] A full run from main menu to results works with no blocking bugs
 - [ ] All 3 guns can be picked and each one feels different in a playtest
-- [ ] Fusing modules (same or mixed colours) and placing fittings visibly changes the result
+- [ ] Upgrading modules and mutating elements visibly changes the result
 - [ ] Level-up never offers an invalid card
 - [ ] The boss appears at 5:30 and a victory retakes the tower
 - [ ] Silver and buff levels persist after closing and reopening the game
@@ -552,7 +559,7 @@ Tower defence work starts only after playtests show the free roam loop is fun on
 - Dodge roll: out of Phase 1; decide after the first playtest.
 - Can the player find a second gun during a run, or is it always one gun per run (current plan)?
 - The hero's name, and how much story text goes into Phase 1.
-- Elements deal flat damage, so they favour fast guns (the SMG reaches 5 burn stacks in half a second; the Long Gun tops out near 3). If playtests show this, switch burn and poison to a share of the hit's damage.
+- Elements deal flat damage, so they favour fast guns (the SMG reaches 5 burn stacks in half a second; the Long Gun tops out near 3). Since the element rework (2026-12-09) this is partly on purpose: Ember is the fast-gun element (it ignites more often), Venom the slow-gun one (its weakening multiplies big hits). If playtests show the Long Gun still has no good element, switch burn and poison to a share of the hit's damage.
 - Target platforms after PC: Steam Deck? Mobile browsers are supported with twin-stick controls (2026-11-23); a native mobile release is still open.
 
 **Handoff to the technical design document:** it should cover these systems, in this build order.

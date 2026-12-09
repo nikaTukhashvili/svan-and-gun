@@ -4,8 +4,10 @@ import { formatTime } from '../core/math';
 import { RNG } from '../core/rng';
 import { getById } from '../data/registry';
 import type { RunBuild } from '../systems/build';
+import type { DamageShare } from '../systems/damageLog';
 import { computeScore, computeSilver, type RunSummary } from '../systems/score';
-import { muzzleLabel, roman, slotLabel } from '../ui/cardText';
+import { muzzleLabel, slotLabel } from '../ui/cardText';
+import { damageLines } from '../ui/damageText';
 import { createButton } from '../ui/button';
 import { getGameData } from './gameData';
 
@@ -14,6 +16,8 @@ export interface ResultsData {
   gunId: string;
   level: number;
   build: RunBuild;
+  /** Damage per source, biggest first (empty if nothing was hit). */
+  damage: DamageShare[];
 }
 
 /** Hook for the save system (T29): called once with the run's score and silver. */
@@ -89,10 +93,14 @@ export class ResultsScene extends Phaser.Scene {
 
     const right = 700;
     t(right, 230, 'FINAL GUN', 16, UiColors.textDim, true);
-    t(right, 256, `${gun.name} · Core Tier ${roman(build.coreTier)}`, 22, UiColors.text, true);
+    t(right, 256, gun.name, 22, UiColors.text, true);
     const barrel = build.barrel.map((s, i) => `Barrel ${i + 1}: ${slotLabel(gd, s)}`);
     const muzzle = (build.muzzle ?? []).map((m, i) => `Muzzle ${i + 1}: ${muzzleLabel(gd, m)}`);
     t(right, 296, [...barrel, ...muzzle].join('\n'), 15).setLineSpacing(4);
+
+    const lines = damageLines(this.results.damage ?? [], gun.name);
+    t(1010, 230, 'DAMAGE', 16, UiColors.textDim, true);
+    t(1010, 256, lines.length ? lines.join('\n') : 'No damage dealt', 16).setLineSpacing(6);
 
     createButton(
       this,

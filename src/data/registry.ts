@@ -108,7 +108,6 @@ function placeholders(template: string): string[] {
 function crossCheck(d: Parsed & { maps: Record<string, MapDef> }): string[] {
   const p: string[] = [];
   const enemyIds = new Set(d.enemies.map((e) => e.id));
-  const { barrelUnlockLevels } = d.config.slots;
 
   // Unique ids per file.
   for (const [file, ids] of [
@@ -125,15 +124,8 @@ function crossCheck(d: Parsed & { maps: Record<string, MapDef> }): string[] {
     for (const id of duplicates(ids)) p.push(`${file}.json: duplicate id "${id}"`);
   }
 
-  // Slot unlocks ascending; barrel slot 1 open from level 1.
-  // Non-decreasing: several slots may open at the same level (all at level 1 by default).
-  const ascending = (xs: number[]) => xs.every((x, i) => i === 0 || x >= xs[i - 1]!);
-  if (barrelUnlockLevels[0] !== 1)
-    p.push('config.json > slots.barrelUnlockLevels: slot 1 must unlock at level 1');
-  if (!ascending(barrelUnlockLevels)) p.push('config.json > slots.barrelUnlockLevels: must be ascending');
   for (const g of d.guns) {
     const where = 'guns.json > ' + g.id + ' > barrel';
-    if (g.barrel.slots % g.barrel.chains !== 0) p.push(where + ': slots must split evenly into chains');
     if (g.barrel.slots > d.config.slots.maxTotalSlots)
       p.push(where + ': more slots than config.slots.maxTotalSlots');
     if (g.barrel.critChamberMult > 0 && g.critEveryN === 0)
@@ -145,6 +137,13 @@ function crossCheck(d: Parsed & { maps: Record<string, MapDef> }): string[] {
         p.push(`guns.json > ${g.id} > startingSupport: ${perk} has only ${def.levels.length} levels`);
     }
   }
+
+  // One max level for every gun part: support perks have exactly that many levels.
+  for (const perk of d.supportPerks)
+    if (perk.levels.length !== d.config.slots.maxLevel)
+      p.push(
+        `supportPerks.json > ${perk.id}: needs ${d.config.slots.maxLevel} levels (config.slots.maxLevel), has ${perk.levels.length}`,
+      );
 
   // Level-up paths: unique ids; every card type in exactly one path.
   for (const id of duplicates(d.cards.paths.map((x) => x.id)))
@@ -191,7 +190,7 @@ function crossCheck(d: Parsed & { maps: Record<string, MapDef> }): string[] {
   // pair of elements present has exactly one hybrid.
   for (const mod of d.barrelMods) {
     const where = `barrelMods.json > ${mod.id}`;
-    const keys = mod.family === 'fitting' ? ['left', 'right'] : Object.keys(mod.base);
+    const keys = Object.keys(mod.base);
     for (const key of placeholders(mod.description))
       if (!keys.includes(key)) p.push(`${where}: description uses {${key}} but has no "${key}"`);
     if (mod.family === 'hybrid' && mod.parents[0] === mod.parents[1])
@@ -280,6 +279,11 @@ function crossCheck(d: Parsed & { maps: Record<string, MapDef> }): string[] {
     if (!enemyIds.has(id)) p.push(`drops.json > scrapByEnemy: unknown enemy "${id}"`);
   const { small, medium, large } = d.drops.scrapPieces;
   if (!(small < medium && medium < large)) p.push('drops.json > scrapPieces: must be small < medium < large');
+  const fission = d.drops.fission;
+  if (fission.minGapSec >= fission.maxGapSec)
+    p.push('drops.json > fission: minGapSec must be below maxGapSec');
+  if (d.config.dash.cooldownSec < d.config.dash.durationSec)
+    p.push('config.json > dash: cooldownSec must be at least durationSec');
 
   // Training Ground: the map exists, layout entries name a known dummy and stand inside the map.
   const pg = d.playground;

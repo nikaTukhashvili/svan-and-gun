@@ -49,7 +49,7 @@ test('an item changes the stats; an upgrade raises its level', async ({ page }) 
   // Fill every slot, then a chest must still offer something useful: upgrades.
   await page.evaluate(() => {
     const run = window.__svan!.run!;
-    ['hunters_hat', 'wolf_cloak', 'iron_chokha', 'quick_ring', 'far_ring'].forEach((id, i) =>
+    ['hunters_hat', 'burka', 'iron_chokha', 'quick_ring', 'ring_of_fury'].forEach((id, i) =>
       run.setItem(i, id, 1),
     );
     run.queueChest('supply');
@@ -93,7 +93,7 @@ test('the build sheet shows the items worn, legendaries included', async ({ page
   await page.evaluate(() => {
     const run = window.__svan!.run!;
     run.setItem(0, 'hat_of_the_tower_keeper', 2);
-    run.setItem(1, 'wolf_cloak', 5);
+    run.setItem(1, 'burka', 5);
     run.setItem(2, 'lightning_chokha', 3);
     run.setItem(3, 'quick_ring', 1);
     run.setItem(5, 'boots_of_the_mountain_runner', 1);
@@ -103,5 +103,36 @@ test('the build sheet shows the items worn, legendaries included', async ({ page
   await page.screenshot({ path: test.info().outputPath('build-sheet-items.png') });
   await page.keyboard.press('c');
   await page.waitForFunction(() => !window.__svan!.activeScenes().includes('buildSheet'));
+  expect(errors).toEqual([]);
+});
+
+test('a Fission orb upgrades what the Svan owns on the spot, without pausing', async ({ page }) => {
+  const errors = trackErrors(page);
+  await startRun(page, 'long_gun', 6);
+  await page.evaluate(() => {
+    const run = window.__svan!.run!;
+    run.setGodMode(true);
+    const b = run.build();
+    b.barrel[0] = { id: 'ricochet', tier: 1 };
+    run.setBuild(b);
+    run.setItem(0, 'hunters_hat', 1);
+    run.dropFission();
+  });
+  await page.waitForFunction(() => window.__svan!.run!.fissions().length === 1, null, { timeout: 5_000 });
+  const state = await runState(page);
+  expect(state.levelUpOpen || state.chestOpen, 'no choice screen').toBe(false);
+
+  const [ups] = await page.evaluate(() => window.__svan!.run!.fissions());
+  expect(ups!.length).toBeGreaterThanOrEqual(1);
+  const build = await page.evaluate(() => window.__svan!.run!.build());
+  const hat = (await page.evaluate(() => window.__svan!.run!.equipment()))[0]!;
+  // Every upgrade went to the module or the hat: their levels add up to the count.
+  expect(build.barrel[0]!.tier - 1 + (hat.level - 1)).toBe(ups!.length);
+  await page.screenshot({ path: test.info().outputPath('fission-banner.png') });
+
+  await page.keyboard.press('c');
+  await page.waitForFunction(() => window.__svan!.activeScenes().includes('buildSheet'));
+  await page.screenshot({ path: test.info().outputPath('fission-build-sheet.png') });
+  await page.keyboard.press('c');
   expect(errors).toEqual([]);
 });

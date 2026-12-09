@@ -42,6 +42,7 @@ async function startTouchRun(page: Page, gunId: string, seed: number): Promise<C
 const RELOAD = { x: GAME_WIDTH - 60, y: 340 };
 const BUILD = { x: GAME_WIDTH - 60, y: 220 };
 const PAUSE = { x: GAME_WIDTH - 60, y: 130 };
+const DASH = { x: GAME_WIDTH - 60, y: 440 };
 
 test('left thumb moves, right thumb aims and fires, both at once', async ({ page }) => {
   const errors = trackErrors(page);
@@ -86,7 +87,7 @@ test('left thumb moves, right thumb aims and fires, both at once', async ({ page
   expect(errors).toEqual([]);
 });
 
-test('reload, build sheet and pause buttons', async ({ page }) => {
+test('reload, dash, build sheet and pause buttons', async ({ page }) => {
   const errors = trackErrors(page);
   const cdp = await startTouchRun(page, 'scrap_smg', 4);
 
@@ -98,6 +99,10 @@ test('reload, build sheet and pause buttons', async ({ page }) => {
   expect((await runState(page)).ammo).toBeLessThan((await runState(page)).magSize);
   await tap(page, cdp, RELOAD.x, RELOAD.y);
   await expect.poll(async () => (await runState(page)).reloading).toBe(true);
+
+  expect((await runState(page)).dashReady).toBe(true);
+  await tap(page, cdp, DASH.x, DASH.y);
+  await expect.poll(async () => (await runState(page)).dashReady).toBe(false); // dashed, cooling down
 
   await tap(page, cdp, BUILD.x, BUILD.y);
   await page.waitForFunction(() => window.__svan!.activeScenes().includes('buildSheet'), null, {

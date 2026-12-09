@@ -5,7 +5,7 @@ import { u } from '../../src/core/math';
 import { RNG } from '../../src/core/rng';
 import { SpatialHash } from '../../src/core/spatialHash';
 import { BulletSystem } from '../../src/systems/bullets';
-import { EnemySystem } from '../../src/systems/enemies';
+import { EnemySystem, type Enemy } from '../../src/systems/enemies';
 import { EnemyProjectileSystem, type ProjectileRequest } from '../../src/systems/enemyProjectiles';
 import { ObstacleField } from '../../src/systems/obstacles';
 import { SlowEffect } from '../../src/systems/slow';
@@ -104,7 +104,29 @@ describe('EnemySystem damage and death', () => {
       x: 500,
       y: 500,
       byStatus: false,
+      status: null,
     });
+  });
+
+  it('enemy:killed says what it was suffering from: frozen first, then burning, then poisoned', () => {
+    const { enemies, bus } = setup();
+    const statuses: unknown[] = [];
+    bus.on('enemy:killed', ({ status }) => statuses.push(status));
+    const kill = (set: (e: Enemy) => void) => {
+      const e = enemies.spawn('kaji', 300, 300, { minutes: 0 })!;
+      set(e);
+      enemies.kill(e);
+    };
+    kill((e) => {
+      e.frozenTime = 1;
+      e.burnStacks = 2;
+    });
+    kill((e) => {
+      e.burnStacks = 1;
+      e.poisonTime = 3;
+    });
+    kill((e) => (e.poisonTime = 3));
+    expect(statuses).toEqual(['frozen', 'burning', 'poisoned']);
   });
 
   it('a deathBurst elite leaves a delayed explosion', () => {

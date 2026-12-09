@@ -1,5 +1,6 @@
 /**
- * Map pickups (T16, T24): scrap, silver, Kubdari, Hunting Horn, chests (value = chest kind, systems/items).
+ * Map pickups (T16, T24): scrap, silver, Kubdari, Hunting Horn, chests (value = chest kind, systems/items),
+ * Fission orbs (systems/fission).
  * Inside the pickup radius they fly to the player, then are collected on touch.
  * Above `mergeThreshold` scrap pieces, new scrap merges into the nearest piece (TDD: Performance).
  */
@@ -7,7 +8,7 @@ import type { RNG } from '../core/rng';
 import type { DropsDef } from '../data/types';
 import { chestValue } from './items';
 
-export type PickupKind = 'scrap' | 'silver' | 'kubdari' | 'horn' | 'chest';
+export type PickupKind = 'scrap' | 'silver' | 'kubdari' | 'horn' | 'chest' | 'fission';
 
 export interface Pickup {
   readonly index: number;

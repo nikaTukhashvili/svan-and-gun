@@ -8,10 +8,12 @@ import { SceneKeys } from '../config';
 import type { RunResult } from '../core/events';
 import type { Card, RunBuild } from '../systems/build';
 import type { DpsStats } from '../systems/dpsMeter';
+import type { FissionUpgrade } from '../systems/fission';
 import type { ChestChoice, ChestKind, Equipment } from '../systems/items';
 import type { PlayerStats } from '../systems/stats';
 import type { LevelUpScene } from '../scenes/LevelUpScene';
-import { freshSave, type SaveSystem, type SaveV1 } from '../systems/save';
+import type { DamageShare } from '../systems/damageLog';
+import { freshSave, type SaveSystem, type SaveV1, type Settings } from '../systems/save';
 
 /** Snapshot of the current run for tests. Positions in units. */
 export interface RunDebugState {
@@ -23,6 +25,10 @@ export interface RunDebugState {
   hp: number;
   maxHp: number;
   invulnerable: boolean;
+  /** A dash is running (hits are ignored). */
+  dashing: boolean;
+  /** The dash cooldown is over. */
+  dashReady: boolean;
   ammo: number;
   magSize: number;
   reloading: boolean;
@@ -32,6 +38,8 @@ export interface RunDebugState {
   maxAlive: number;
   kills: number;
   eliteKills: number;
+  /** Particles emitted this run (visual polish; fewer with "Reduce effects"). */
+  particlesEmitted: number;
   ended: boolean;
   result: RunResult | null;
   level: number;
@@ -95,6 +103,12 @@ export interface RunDebugApi {
   /** Current player stats (base, market, items and passives). */
   stats(): PlayerStats;
   pickups(): { kind: string; value: number; x: number; y: number }[];
+  /** A Fission orb lands 1.5 units from the Svan, inside the pickup radius, and flies in. */
+  dropFission(): void;
+  /** Fission orbs picked up this run, each with what it upgraded. */
+  fissions(): FissionUpgrade[][];
+  /** Damage per source this run, biggest first (results screen, build sheet). */
+  damage(): DamageShare[];
   /** Present in the Training Ground only. */
   playground?: PlaygroundDebugApi;
 }
@@ -125,8 +139,13 @@ export interface SvanTestHook {
   run?: RunDebugApi;
   /** Slot centres on the open level-up screen (game coordinates), or null when it is closed. */
   levelUpSlots(): { y: number; barrel: number[]; muzzle: number[] } | null;
-  /** The save (MetaState): read it, give silver, wipe it. */
-  meta?: { state(): SaveV1; setSilver(n: number): void; reset(): void };
+  /** The save (MetaState): read it, give silver, change settings, wipe it. */
+  meta?: {
+    state(): SaveV1;
+    setSilver(n: number): void;
+    setSettings(patch: Partial<Settings>): void;
+    reset(): void;
+  };
 }
 
 declare global {
@@ -168,6 +187,10 @@ export function installMetaHook(save: SaveSystem): void {
     state: () => JSON.parse(JSON.stringify(save.state)) as SaveV1,
     setSilver: (n) => {
       save.state.silver = n;
+      save.save();
+    },
+    setSettings: (patch) => {
+      Object.assign(save.state.settings, patch);
       save.save();
     },
     reset: () => {

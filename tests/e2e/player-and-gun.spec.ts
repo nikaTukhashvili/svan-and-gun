@@ -17,6 +17,45 @@ test('WASD moves the player', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('Space dashes the way the player walks, ignores hits, then waits for its cooldown', async ({ page }) => {
+  const errors = trackErrors(page);
+  await startRun(page, 'long_gun');
+  const before = await runState(page);
+  expect(before.dashReady).toBe(true);
+  await page.keyboard.down('d');
+  // While the dash runs (0.18 s), a hit does nothing. The page polls every animation frame and
+  // hits the player in the same frame it sees the dash, so no Playwright round trip sits between.
+  const takenP = page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const tick = () => {
+          const run = window.__svan!.run!;
+          if (run.state().dashing) resolve(run.damagePlayer(10));
+          else requestAnimationFrame(tick);
+        };
+        tick();
+      }),
+  );
+  await page.keyboard.press('Space');
+  const taken = await takenP;
+  await page.waitForTimeout(300);
+  await page.keyboard.up('d');
+  const after = await runState(page);
+  expect(taken).toBe(0);
+  expect(after.hp).toBe(before.hp);
+  // Walking alone covers ~1.5 units in 0.3 s; the dash adds 3.5 (config.json > dash).
+  expect(after.x - before.x).toBeGreaterThan(3);
+  expect(after.dashing).toBe(false);
+  expect(after.dashReady).toBe(false); // 2.5 s cooldown
+
+  // A second press during the cooldown does nothing.
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(100);
+  expect((await runState(page)).dashing).toBe(false);
+  await page.waitForFunction(() => window.__svan!.run!.state().dashReady, null, { timeout: 4_000 });
+  expect(errors).toEqual([]);
+});
+
 test('obstacles block movement: walking north stops at the tower', async ({ page }) => {
   await startRun(page, 'long_gun');
   // Start (80, 58); the tower is a circle at (80, 45) with radius 2.5, the player radius is 0.45.
@@ -50,13 +89,14 @@ test('Double Barrel empties both barrels, then reloads automatically', async ({ 
   const aim = await gamePoint(page, 1100, 360);
   await page.mouse.move(aim.x, aim.y);
   await page.mouse.down();
-  await page.waitForTimeout(700);
+  // Wait on game state, not wall time: on a slow (software-rendered) browser the game clock runs
+  // behind real time.
+  await page.waitForFunction(() => window.__svan!.run!.state().ammo === 0, null, { timeout: 5000 });
   await page.mouse.up();
   const s = await runState(page);
   expect(s.ammo).toBe(0);
   expect(s.reloading).toBe(true);
-  await page.waitForTimeout(1900); // 1.6 s reload
-  expect((await runState(page)).ammo).toBe(2);
+  await page.waitForFunction(() => window.__svan!.run!.state().ammo === 2, null, { timeout: 8000 }); // 1.6 s reload
 });
 
 test('R reloads a partly used magazine', async ({ page }) => {
@@ -69,7 +109,7 @@ test('R reloads a partly used magazine', async ({ page }) => {
   expect((await runState(page)).ammo).toBeLessThan(30);
   await page.keyboard.press('r');
   expect((await runState(page)).reloading).toBe(true);
-  await page.waitForTimeout(2100); // 1.8 s reload
+  await page.waitForFunction(() => !window.__svan!.run!.state().reloading, null, { timeout: 8000 }); // 1.8 s reload
   const s = await runState(page);
   expect(s.reloading).toBe(false);
   expect(s.ammo).toBe(30);

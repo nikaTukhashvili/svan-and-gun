@@ -41,7 +41,7 @@ describe('ObstacleField', () => {
   it('stops a fast bullet at a thin fence instead of tunnelling through it', () => {
     const field = new ObstacleField(1000, 1000);
     field.addRect(500, 500, 200, u(0.5)); // a 16 px thick fence
-    // A clamped 50 ms frame of a Long Rifling bullet: ~70 px, more than 4x the fence's thickness.
+    // A clamped 50 ms frame of a fast bullet: ~70 px, more than 4x the fence's thickness.
     const t = field.firstHit(500, 460, 500, 530, 4);
     expect(t).not.toBeNull();
     expect(460 + 70 * t!).toBeCloseTo(500 - u(0.25) - 4);

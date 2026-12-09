@@ -61,6 +61,7 @@ describe('SpawnDirector', () => {
       'tutorial',
       'tutorial',
       'tutorial',
+      'tutorial', // dash
       'elite',
       'swarmRing',
       'elite',

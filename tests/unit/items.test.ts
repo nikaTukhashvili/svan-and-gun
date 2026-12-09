@@ -98,7 +98,7 @@ describe('items: what they give', () => {
     build.barrel[0] = { id: 'ember_shot', tier: 1 };
     build.barrel[2] = { id: 'plasma', tier: 3 };
     build.barrel[4] = { id: 'thunder_spark', tier: 1 };
-    build.barrel[6] = { id: 'twin_shot', tier: 1 };
+    build.barrel[6] = { id: 'split_shot', tier: 1 };
     const k = (boost: number) =>
       buildPipeline(data, build, null, {}, { elements: { fire: boost } }).barrel.map((m) => m.k);
     expect(k(0.5)).toEqual([1.5, 1.5, 1, 1]);
@@ -232,7 +232,7 @@ describe('chests', () => {
     expect(targetSlot(data, eq, 'ring')).toBe(a);
     eq[a] = { id: 'quick_ring', level: 4, extras: [] };
     expect(targetSlot(data, eq, 'ring')).toBe(b);
-    eq[b] = { id: 'far_ring', level: 2, extras: [] };
+    eq[b] = { id: 'ring_of_fury', level: 2, extras: [] };
     expect(targetSlot(data, eq, 'ring')).toBe(b);
   });
 });

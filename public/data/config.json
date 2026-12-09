@@ -29,10 +29,8 @@
     "step": 10
   },
   "slots": {
-    "barrelUnlockLevels": [1, 1, 1, 1, 4, 7, 10, 13],
     "maxTotalSlots": 12,
-    "maxCoreTier": 5,
-    "maxElementTier": 3
+    "maxLevel": 3
   },
   "enemies": {
     "hpScalePerMinute": 0.12,
@@ -68,6 +66,12 @@
     "stickRadius": 2,
     "deadZone": 0.15,
     "fireThreshold": 0.35
+  },
+  "dash": {
+    "distance": 3.5,
+    "durationSec": 0.18,
+    "cooldownSec": 2.5,
+    "invulnerable": true
   },
   "silver": {
     "perKills": 20,

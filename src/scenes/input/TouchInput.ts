@@ -13,7 +13,7 @@ const BUTTON_RADIUS = 38;
 /** Distance of the aim point in front of the player, for the grenade (it clamps to its range). */
 const AIM_REACH = GAME_WIDTH;
 
-type ButtonKey = 'reload' | 'buildSheet' | 'pause';
+type ButtonKey = 'reload' | 'buildSheet' | 'pause' | 'dash';
 
 interface Stick {
   pointer: Phaser.Input.Pointer | null;
@@ -26,7 +26,7 @@ interface Stick {
  * Twin-stick touch controls (GDD: Controls > Mobile). A thumb on the left half of the screen
  * becomes the move stick, one on the right half the aim stick, each centred where it lands.
  * Pushing the aim stick past `fireThreshold` fires; with no aim stick the gun faces the way the
- * player walks. Reload, build sheet and pause are buttons on the right edge.
+ * player walks. Reload, dash, build sheet and pause are buttons on the right edge.
  *
  * Pointers are polled every frame rather than followed by events, so a thumb lifted while a
  * level-up screen had the game paused never leaves a stick stuck down.
@@ -44,7 +44,12 @@ export class TouchInput implements InputSource {
   private readonly g: Phaser.GameObjects.Graphics;
   private readonly buttons: Phaser.GameObjects.Arc[] = [];
   private readonly labels: Phaser.GameObjects.Text[] = [];
-  private readonly pressed: Record<ButtonKey, boolean> = { reload: false, buildSheet: false, pause: false };
+  private readonly pressed: Record<ButtonKey, boolean> = {
+    reload: false,
+    buildSheet: false,
+    pause: false,
+    dash: false,
+  };
   private readonly world = new Phaser.Math.Vector2();
   private aimAngle = 0;
   private enabled = true;
@@ -56,6 +61,7 @@ export class TouchInput implements InputSource {
     reload: false,
     pause: false,
     buildSheet: false,
+    dash: false,
   };
 
   constructor(
@@ -71,6 +77,7 @@ export class TouchInput implements InputSource {
     this.addButton(x, 130, 'II', 'pause');
     this.addButton(x, 220, 'BUILD', 'buildSheet');
     this.addButton(x, 340, 'RELOAD', 'reload');
+    this.addButton(x, 440, 'DASH', 'dash');
 
     scene.input.on('pointerdown', this.onDown, this);
     scene.events.once('shutdown', () => scene.input.off('pointerdown', this.onDown, this));
@@ -110,6 +117,7 @@ export class TouchInput implements InputSource {
     s.reload = this.take('reload');
     s.pause = this.take('pause');
     s.buildSheet = this.take('buildSheet');
+    s.dash = this.take('dash');
 
     this.world.set(
       originX + Math.cos(this.aimAngle) * AIM_REACH,

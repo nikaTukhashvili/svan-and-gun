@@ -95,7 +95,7 @@ export class GunSelectScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     this.add
-      .text(x, top + CARD_H - 28, gunTwistText(gun), {
+      .text(x, top + CARD_H - 28, gunTwistText(getGameData(this), gun), {
         fontFamily: FONT,
         fontSize: '14px',
         color: '#5bc0be',

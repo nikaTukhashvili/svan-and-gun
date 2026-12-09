@@ -10,24 +10,22 @@ What we are working on, what comes next, and what is parked. What already change
 |---|---|
 | Phase | **1: Free Roam demo**, built and in playtesting (Gate 1 not passed yet) |
 | Live build | https://nikatukhashvili.github.io/svan-and-gun/ (deploys from `main`) |
-| Working branch | `main` (mobile controls merged 2026-11-23) |
-| Tests | 272 unit · e2e specs pass one file at a time |
-| Last updated | 2026-11-23 |
+| Working branch | `visual-polish` (merged to `main` 2026-12-10 with `declutter-fission`, live for friends' playtest; V3 and V4 still to do) |
+| Tests | 294 unit · e2e specs pass one file at a time |
+| Last updated | 2026-12-10 |
 
 ## Now
 
-- [~] **Mobile: play-test on a real phone**: twin-stick controls are live (see the changelog, 2026-11-23) but were only tested in emulated Chrome. Play the live build on iPhone Safari and Android Chrome. Things to check:
-  - stick size and dead zone feel (`config.json > touch`)
-  - level-up and chest drag-and-drop with a finger (cards and slots may be small)
-  - text readability on a small screen
-  - fullscreen and rotation on iPhone
+- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations, V1 the valley and V2 creatures + the Svan done; next V3 combat VFX, V4 boss moments. Check the valley's frame rate on a phone (headless e2e without a GPU now runs at ~12–15 FPS, so wall-clock e2e waits need slack). Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
 
 ## Next: close Phase 1
 
+- [ ] **Playtest the declutter, Fission orbs and visual polish** (live on `main` since 2026-12-10; friends are testing): do the orbs feel like a jackpot, is about one a minute right (`drops.json > fission`), and is the barrel still interesting with 3 grey modules and no fittings? Does the dash feel good (distance, 2.5 s cooldown, does it make the game too easy; `config.json > dash`), With one max level (III) and no Core Tier: do runs still feel like they grow, do late level-ups run dry, and are the guns strong enough late on? Do Ember (ignite) and Venom (weakening) now feel different, and is the new element look readable in a big crowd without too much clutter? Does the valley run smoothly on phones?
 - [ ] **Balance pass** (was T36). First-guess numbers to tune in the Training Ground and in playtests:
-  - hybrids and fittings (`barrelMods.json`), muzzle pieces (`muzzles.json`)
+  - Ember's ignite (24 dmg, 2.5 units, every 5 stacks) and Venom's weakening (+15%) in `barrelMods.json`
+  - hybrids now level I–III, rebased from their old tier-III numbers (`barrelMods.json`), muzzle pieces (`muzzles.json`)
   - chest, supply chest and legendary numbers (`items.json`)
-  - compare the guns at the same run time (their barrel lengths differ)
+  - compare the guns at the same run time (use the damage breakdown on the results screen)
 - [ ] **"Each gun feels different"** human playtest (the last open line of the T37 acceptance checklist)
 - [ ] **Gate 1 decision**: is the free roam loop fun on its own? This decides when Phase 2 starts.
 
@@ -43,11 +41,14 @@ Decided we want it, not scheduled yet.
 Need a decision, usually after a playtest.
 
 - Elements deal flat damage, which favours fast guns. Switch burn and poison to a share of the hit's damage? (GDD)
-- Dodge roll: in or out? (GDD)
 - Can the player find a second gun during a run, or is it one gun per run? (GDD)
 - The hero's name, and how much story text goes into Phase 1. (GDD)
 - Boss chest: dropped because the run ends on the boss's death. Revisit if runs get a post-boss moment. (Items deviation)
 - Salvage gives scrap for now. Is that the right reward? (Items deviation)
+- Fusion (Ball x Pit): two maxed modules share one slot and keep both effects, so a full barrel can grow again. Wait for the Fission playtest. (Design discussion 2026-11-24)
+- Gear evolution: two specific items at max level become a legendary, a planned route to legendaries. (Design discussion 2026-11-24)
+- More grey modules that act on a hit (homing, an exploding tip)? There are only 7 different modules for 6 slots, so each one added gives more build choices. (Declutter, 2026-12-09)
+- Still undecided from the balance discussion: milestones, build tags and Market changes.
 - Target platforms after PC: Steam Deck, mobile (would need auto-aim)? (GDD)
 
 ## Later phases

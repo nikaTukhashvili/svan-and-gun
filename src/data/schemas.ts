@@ -70,13 +70,13 @@ export const ConfigSchema = z.strictObject({
   }),
   xp: z.strictObject({ base: pos, step: nonNeg }),
   slots: z.strictObject({
-    /** Unlock level per slot index; slots past the end of the list use the last entry. */
-    barrelUnlockLevels: z.array(posInt).min(1),
     /** Barrel slots on any gun (GDD: no gun has more than 12). */
     maxTotalSlots: posInt,
-    maxCoreTier: posInt,
-    /** Elements stop upgrading at this tier; two different maxed elements can mutate. Hybrids are made at it. */
-    maxElementTier: posInt,
+    /**
+     * The one max level for every gun part (GDD: In-run progression): barrel modules (elements,
+     * hybrids, grey), muzzle pieces and support perks. Two different maxed elements can mutate.
+     */
+    maxLevel: posInt,
   }),
   enemies: z.strictObject({
     hpScalePerMinute: nonNeg,
@@ -106,6 +106,16 @@ export const ConfigSchema = z.strictObject({
     deadZone: z.number().min(0).lt(1),
     /** The aim stick fires once pushed past this fraction of its range. */
     fireThreshold: unit01,
+  }),
+  /** Dash (GDD: Controls > Dash): a short burst in the move direction, with a cooldown. */
+  dash: z.strictObject({
+    /** Units covered by one dash. */
+    distance: pos,
+    durationSec: pos,
+    /** Counted from the start of the dash; must be at least durationSec. */
+    cooldownSec: pos,
+    /** Hits are ignored while dashing. */
+    invulnerable: z.boolean(),
   }),
   silver: z.strictObject({ perKills: posInt, victoryBonus: nonNegInt }),
   score: z.strictObject({
@@ -137,12 +147,9 @@ export const GunSchema = z.strictObject({
   knockback: nonNeg,
   /** Every Nth bullet is a free crit; 0 = no crit trait. */
   critEveryN: nonNegInt,
-  tierBonus: z.strictObject({ damage: nonNeg, fireRate: nonNeg }),
-  /** The gun's twist: barrel length, separate chains, crit chamber. */
+  /** The gun's barrel: length and crit chamber. */
   barrel: z.strictObject({
     slots: posInt,
-    /** Separate chains the barrel is split into; trigger pulls alternate between them. */
-    chains: posInt,
     /** If > 0, the last barrel slot is a crit chamber: it works only on crit bullets, this many times as strong. */
     critChamberMult: nonNeg,
   }),
@@ -158,13 +165,13 @@ export const GunsSchema = z.array(GunSchema).min(1);
 export const ElementSchema = z.enum(['fire', 'poison', 'lightning', 'frost']);
 /**
  * Barrel module families (GDD: Barrel fusion):
- * - element: upgrades when the same card is dropped on it (up to maxElementTier); two different
- *   maxed elements side by side can MUTATE into their hybrid (Mutation card);
- * - hybrid: made by a Mutation at maxElementTier; final (never upgrades or mutates);
- * - grey: projectile shape; upgrades when the same card is dropped on it (no cap);
- * - fitting: directional, never upgrades; multiplies its neighbours' strength.
+ * - element: its card upgrades it once owned (up to config.slots.maxLevel); two different maxed
+ *   elements can MUTATE into their hybrid (Mutation card);
+ * - hybrid: made by a Mutation at level 1; its card (offered once owned) upgrades it;
+ * - grey: on-hit modules (Ricochet, Piercing Bore, Split Shot); upgrade like elements.
+ * Every module levels the same way: value = base + perTier × (level − 1).
  */
-export const ModFamilySchema = z.enum(['element', 'hybrid', 'grey', 'fitting']);
+export const ModFamilySchema = z.enum(['element', 'hybrid', 'grey']);
 
 /**
  * Tiered numbers: value(tier) = base + perTier × (tier − 1). Tier = copies fused in, no cap.
@@ -206,16 +213,6 @@ const hybrid = <Id extends string, P extends z.ZodRawShape>(id: Id, params: P) =
 const grey = <Id extends string, P extends z.ZodRawShape>(id: Id, params: P) =>
   z.strictObject({ id: z.literal(id), family: z.literal('grey'), ...modCommon, ...tiered(params) });
 
-/** Fittings: strength change for the left and right neighbour (+0.4 = ×1.4, −0.5 = ×0.5). */
-const fitting = <Id extends string>(id: Id) =>
-  z.strictObject({
-    id: z.literal(id),
-    family: z.literal('fitting'),
-    ...modCommon,
-    left: z.number().min(-1),
-    right: z.number().min(-1),
-  });
-
 /** Chill numbers shared by Frost and its hybrids: % slow per stack, stacks that freeze, shatter %. */
 const chill = {
   slowPct: pos,
@@ -226,12 +223,21 @@ const chill = {
 };
 
 export const BarrelModSchema = z.discriminatedUnion('id', [
-  element('ember_shot', 'fire', { dps: pos, durationSec: pos, maxStacks: posInt }),
+  // Ember builds up and explodes: at max stacks the burn IGNITES (area burst) and the stacks reset.
+  element('ember_shot', 'fire', {
+    dps: pos,
+    durationSec: pos,
+    maxStacks: posInt,
+    igniteDamage: pos,
+    igniteRadius: pos,
+  }),
+  // Venom weakens and spreads: poisoned enemies take +vulnPct% damage; on death it spreads.
   element('venom_shot', 'poison', {
     dps: pos,
     durationSec: pos,
     spreadTargets: nonNegInt,
     spreadRadius: pos,
+    vulnPct: nonNeg,
   }),
   element('thunder_spark', 'lightning', { chains: posInt, radius: pos, damageFactor: pos }),
   element('frost_shot', 'frost', chill),
@@ -264,17 +270,9 @@ export const BarrelModSchema = z.discriminatedUnion('id', [
   }),
   hybrid('frostbite', { poisonDps: pos, poisonSec: pos, ...chill, chilledPoisonMult: pos }),
   hybrid('hailstorm', { chains: posInt, radius: pos, damageFactor: pos, ...chill }),
-  grey('twin_shot', { bullets: z.number().int().min(2), damageFactor: pos, spreadDeg: nonNeg }),
   grey('ricochet', { bounces: posInt, radius: pos, damageFactor: pos }),
-  grey('long_rifling', { speedBonus: nonNeg, rangeBonus: nonNeg }),
   grey('piercing_bore', { pierce: posInt }),
-  grey('heavy_slug', { damageBonus: nonNeg, fireRatePenalty: unit01, knockbackBonus: nonNeg }),
   grey('split_shot', { shards: posInt, damageFactor: pos, arcDeg: nonNeg, range: pos }),
-  fitting('booster_right'),
-  fitting('booster_left'),
-  fitting('brace'),
-  fitting('overcharger'),
-  fitting('siphon'),
 ]);
 export const BarrelModsSchema = z.array(BarrelModSchema).min(1);
 
@@ -485,16 +483,7 @@ export const TimelineSchema = z.strictObject({
 
 // ---------- cards.json ----------
 
-export const CardTypeSchema = z.enum([
-  'element',
-  'grey',
-  'fitting',
-  'coreTier',
-  'supportPerk',
-  'muzzle',
-  'tinker',
-  'mutation',
-]);
+export const CardTypeSchema = z.enum(['element', 'hybrid', 'grey', 'mutation', 'muzzle', 'supportPerk']);
 
 /**
  * A level-up path (GDD: In-run progression): the player first picks a path, then 1 of 3 cards
@@ -513,22 +502,18 @@ export const CardsSchema = z.strictObject({
   cardsPerLevelUp: posInt,
   /** Level-up paths; every card type belongs to exactly one. */
   paths: z.array(CardPathSchema).min(1),
-  /** Tinker card: this many random +1 tiers for modules in the barrel. */
-  randomUpgrade: z.strictObject({ upgrades: posInt }),
   /**
    * Weight per card TYPE, shared by that type's cards (more modules in the game do not drown out
    * perks).
    */
   typeWeights: z.strictObject({
     element: nonNeg,
+    /** Upgrade cards for hybrids the player owns (hybrids are never new cards). */
+    hybrid: nonNeg,
     grey: nonNeg,
-    fitting: nonNeg,
-    coreTier: nonNeg,
     supportPerk: nonNeg,
     muzzle: nonNeg,
-    /** Tinker (random +1 tiers for barrel modules). */
-    tinker: nonNeg,
-    /** Mutation (two maxed elements side by side become their hybrid); only offered when possible. */
+    /** Mutation (two maxed elements become their hybrid); only offered when possible. */
     mutation: nonNeg,
   }),
   /** A module card that would fuse with a module already in the barrel weighs this many times more. */
@@ -544,7 +529,7 @@ export const ItemStatSchema = StatIdSchema.exclude(['rerolls', 'revives']);
 
 /**
  * What an item's number does: a player stat, or (element themes) the strength of that element's
- * barrel modules and the hybrids made from it (+0.2 = their numbers ×1.2, like a fitting).
+ * barrel modules and the hybrids made from it (+0.2 = their numbers ×1.2).
  */
 export const ItemEffectSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('stat'), stat: ItemStatSchema, mode: StatModeSchema }),
@@ -675,6 +660,28 @@ export const DropsSchema = z.strictObject({
   silver: z.strictObject({ killChance: unit01, perPickup: posInt, elite: nonNegInt, boss: nonNegInt }),
   kubdari: z.strictObject({ killChance: unit01, heal: pos }),
   huntingHorn: z.strictObject({ killChance: unit01 }),
+  /**
+   * Fission orbs (GDD: Fission): picking one up gives random +1 upgrades to things the player owns
+   * (barrel modules, muzzle pieces, support perks, worn items), applied on the spot.
+   */
+  fission: z.strictObject({
+    /** No orb from ordinary kills before this time. */
+    firstSec: nonNeg,
+    /** After an orb drops, ordinary kills can drop the next one only after this long... */
+    minGapSec: nonNeg,
+    /** ...and the first kill after this long always drops one (a pity timer). */
+    maxGapSec: pos,
+    /** Chance per ordinary kill between minGapSec and maxGapSec. */
+    killChance: unit01,
+    /** No orbs from this time on (the boss fight). */
+    untilSec: pos,
+    /** Elites always drop one (it restarts the gap). */
+    eliteDrop: z.boolean(),
+    /** How many upgrades one orb gives, by weight. */
+    upgrades: z.array(z.strictObject({ count: posInt, weight: pos })).min(1),
+    /** Scrap given instead when nothing the player owns can go up. */
+    emptyScrap: posInt,
+  }),
   crate: z.strictObject({
     hp: pos,
     contents: z.strictObject({ kubdari: nonNeg, scrap: nonNeg, silver: nonNeg }),

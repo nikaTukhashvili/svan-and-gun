@@ -27,14 +27,13 @@ describe('game data files', () => {
   it('matches the GDD Phase 1 scope', () => {
     const d = loadGameData();
     expect(d.guns.map((g) => g.id)).toEqual(['long_gun', 'double_barrel', 'scrap_smg']);
-    // 4 elements + 6 hybrids + 6 grey + 5 fittings (GDD: Barrel fusion)
+    // 4 elements + 6 hybrids + 3 grey (GDD: Barrel fusion)
     const count = (f: string) => d.barrelMods.filter((m) => m.family === f).length;
-    expect([count('element'), count('hybrid'), count('grey'), count('fitting')]).toEqual([4, 6, 6, 5]);
+    expect([count('element'), count('hybrid'), count('grey')]).toEqual([4, 6, 3]);
+    expect(d.barrelMods).toHaveLength(13);
     expect(d.supportPerks).toHaveLength(6);
     expect(d.enemies).toHaveLength(5);
-    expect(d.buffs).toHaveLength(12);
-    // Every slot is open from the start, so the barrel order is the player's plan, not the level's.
-    expect(d.config.slots.barrelUnlockLevels[0]).toBe(1);
+    expect(d.buffs).toHaveLength(10);
     for (const g of d.guns) expect(g.barrel.slots).toBeLessThanOrEqual(d.config.slots.maxTotalSlots);
     const boss = d.timeline.events.find((e) => e.type === 'boss');
     expect(boss?.at).toBe(330);

@@ -1,19 +1,15 @@
 /**
  * ModPipeline: turns the barrel into behaviour (GDD: Barrel fusion).
  *
- * - Slot order does not change effects: every module (except fittings) applies to every bullet
- *   of its chain. Its numbers come from its tier (systems/fusion.ts > tierParams).
- * - A FITTING multiplies the strength `k` of its neighbours in the same chain (Booster ▶: the
- *   right neighbour ×1.4; Overcharger: left ×2, right ×0.5). Fittings next to fittings or empty
- *   slots do nothing.
- * - onFire modules (Twin Shot, Long Rifling, Piercing Bore, Heavy Slug) shape the shots; on-hit
- *   modules run when a bullet hits; Ricochet runs when a bullet would stop.
+ * - Slot order does not change effects: every module applies to every bullet. Its numbers come
+ *   from its tier (systems/fusion.ts > tierParams).
+ * - The barrel decides what happens on a hit; the muzzle decides the shape of the shot. Piercing
+ *   Bore is the only onFire module; on-hit modules run when a bullet hits; Ricochet runs when a
+ *   bullet would stop.
  * - Loop guard: child bullets (split shards) carry element and hybrid effects but never split or
  *   bounce again. The caps (generation, children per hit, live bullets) still apply.
  *
  * Gun twists (guns.json > barrel):
- *  - chains: the barrel is split into separate chains; trigger pulls alternate between them
- *    (Double Barrel). Fusion and fittings never cross into the other chain.
  *  - critChamberMult: the last slot works only on crit bullets, that many times as strong (SMG).
  *
  * The muzzle (systems/muzzle.ts) is separate from the barrel: its stacked stats become weapon
@@ -26,7 +22,7 @@ import type { Element, GameData, GunDef, TieredModDef } from '../data/types';
 import type { Bullet, BulletSystem } from './bullets';
 import type { RunBuild, SupportLevels } from './build';
 import type { Enemy, EnemySystem, HitHandler } from './enemies';
-import { modDef, neighbours, tierParams } from './fusion';
+import { modDef, tierParams } from './fusion';
 import { muzzleWeaponMods, totalMuzzle, type MuzzleTotals, type MuzzleWeaponMods } from './muzzle';
 import type { ChillSpec, LightningArc, StatusEffectSystem } from './status';
 import type { ShotSpec } from './weapon';
@@ -68,41 +64,29 @@ export interface SupportEffects {
   scavengerChance: number;
 }
 
-/** A tiered module at its slot, with its numbers at its tier and what fittings/twists do to it. */
+/** A tiered module at its slot, with its numbers at its tier and what twists and gear do to it. */
 export type SlotMod<D extends TieredModDef = TieredModDef> = D extends TieredModDef
   ? {
       slot: number;
-      chain: number;
       id: D['id'];
       tier: number;
       p: D['base'];
-      /** Strength multiplier from fittings or the crit chamber. */
+      /** Strength multiplier from the crit chamber or element themes. */
       k: number;
       /** Crit chamber: only crit bullets use this slot. */
       critOnly: boolean;
     }
   : never;
 
-/** A fitting at its slot, and the neighbours it changes (null = nothing there to change). */
-export interface FittingInfo {
-  slot: number;
-  id: string;
-  left: number | null;
-  right: number | null;
-}
-
 export interface BarrelLayout {
   slots: number;
-  chains: number;
-  slotsPerChain: number;
   critChamberMult: number;
 }
 
 export interface Pipeline {
   layout: BarrelLayout;
   barrel: SlotMod[];
-  fittings: FittingInfo[];
-  /** Strength multiplier per slot (1 for empty slots and fittings), for the UI. */
+  /** Strength multiplier per slot (1 for empty slots), for the UI. */
   strength: number[];
   weaponMods: WeaponMods;
   support: SupportEffects;
@@ -110,7 +94,7 @@ export interface Pipeline {
   muzzle: MuzzleTotals;
 }
 
-const ON_FIRE = new Set(['twin_shot', 'long_rifling', 'piercing_bore', 'heavy_slug']);
+const ON_FIRE = new Set(['piercing_bore']);
 const STEAM_COLOR = 0xf2e6e0;
 
 /** Chill numbers from a module's params; strength `k` scales the slow (never past 1). */
@@ -128,19 +112,8 @@ function chillOf(
 }
 
 export function layoutOf(gun: GunDef | null, barrelSlots: number): BarrelLayout {
-  const b = gun?.barrel ?? { slots: barrelSlots, chains: 1, critChamberMult: 0 };
-  const slots = barrelSlots;
-  const chains = Math.max(1, Math.min(b.chains, slots));
-  return {
-    slots,
-    chains,
-    slotsPerChain: Math.ceil(slots / chains),
-    critChamberMult: b.critChamberMult,
-  };
+  return { slots: barrelSlots, critChamberMult: gun?.barrel.critChamberMult ?? 0 };
 }
-
-export const chainOfSlot = (layout: BarrelLayout, slot: number): number =>
-  Math.floor(slot / layout.slotsPerChain);
 
 /** What gear adds to the barrel (GDD: Gear). */
 export interface PipelineBoosts {
@@ -150,7 +123,7 @@ export interface PipelineBoosts {
   fireTiers?: number;
 }
 
-/** The elements a module belongs to (none for grey modules and fittings). */
+/** The elements a module belongs to (none for grey modules). */
 function elementsOf(def: TieredModDef): readonly Element[] {
   if (def.family === 'element') return [def.element];
   if (def.family === 'hybrid') return def.parents;
@@ -166,31 +139,11 @@ export function buildPipeline(
 ): Pipeline {
   const layout = layoutOf(gun, build.barrel.length);
   const strength = build.barrel.map(() => 1);
-  const isTiered = (i: number | null): i is number => {
-    if (i === null) return false;
-    const s = build.barrel[i];
-    return !!s && modDef(data, s.id).family !== 'fitting';
-  };
-
-  // Fittings first: each scales its neighbours in the same chain.
-  const fittings: FittingInfo[] = [];
-  build.barrel.forEach((slot, i) => {
-    if (!slot) return;
-    const def = modDef(data, slot.id);
-    if (def.family !== 'fitting') return;
-    const [l, r] = neighbours(layout, i);
-    const left = isTiered(l) && def.left !== 0 ? l : null;
-    const right = isTiered(r) && def.right !== 0 ? r : null;
-    if (left !== null) strength[left]! *= 1 + def.left;
-    if (right !== null) strength[right]! *= 1 + def.right;
-    fittings.push({ slot: i, id: def.id, left, right });
-  });
 
   const barrel: SlotMod[] = [];
   build.barrel.forEach((slot, i) => {
     if (!slot) return;
     const def = modDef(data, slot.id);
-    if (def.family === 'fitting') return;
     const last = i === layout.slots - 1;
     const critOnly = last && layout.critChamberMult > 0;
     if (critOnly) strength[i]! *= layout.critChamberMult;
@@ -200,7 +153,6 @@ export function buildPipeline(
     const tier = slot.tier + (els.includes('fire') ? (boosts.fireTiers ?? 0) : 0);
     barrel.push({
       slot: i,
-      chain: chainOfSlot(layout, i),
       id: def.id,
       tier,
       p: tierParams(def, tier),
@@ -211,7 +163,6 @@ export function buildPipeline(
 
   const muzzle = totalMuzzle(data, build.muzzle);
   const weaponMods: WeaponMods = { ...NO_WEAPON_MODS, muzzle: muzzleWeaponMods(data, muzzle) };
-  for (const m of barrel) if (m.id === 'heavy_slug') weaponMods.fireRateMult *= 1 - m.p.fireRatePenalty;
 
   const effects: SupportEffects = { grenade: null, shockReload: null, scavengerChance: 0 };
   for (const def of data.supportPerks) {
@@ -239,47 +190,23 @@ export function buildPipeline(
         break;
     }
   }
-  return { layout, barrel, fittings, strength, weaponMods, support: effects, muzzle };
+  return { layout, barrel, strength, weaponMods, support: effects, muzzle };
 }
-
-/** Which chain a trigger pull uses: chains alternate shot by shot (Double Barrel). */
-export const chainForVolley = (layout: BarrelLayout, volleyId: number): number =>
-  layout.chains > 1 ? (volleyId - 1) % layout.chains : 0;
 
 /** onFire modules shape the shots. Mutates `shots` in place. */
 export function applyOnFire(pipeline: Pipeline, shots: ShotSpec[]): void {
-  for (const s of shots) s.chain = chainForVolley(pipeline.layout, s.volleyId);
   for (const m of pipeline.barrel) {
     if (!ON_FIRE.has(m.id)) continue;
     const out: ShotSpec[] = [];
     for (const s of shots) {
-      if (m.chain !== (s.chain ?? 0) || (m.critOnly && !s.crit)) {
+      if (m.critOnly && !s.crit) {
         out.push(s);
         continue;
       }
       const k = m.k;
       switch (m.id) {
-        case 'twin_shot': {
-          const n = 1 + Math.round((m.p.bullets - 1) * k);
-          const spread = degToRad(m.p.spreadDeg * Math.min(k, 2));
-          for (let j = 0; j < n; j++) {
-            const offset = n === 1 ? 0 : -spread / 2 + (spread * j) / (n - 1);
-            out.push({ ...s, angle: s.angle + offset, damage: s.damage * m.p.damageFactor });
-          }
-          break;
-        }
-        case 'long_rifling':
-          s.speed *= 1 + m.p.speedBonus * k;
-          s.range *= 1 + m.p.rangeBonus * k;
-          out.push(s);
-          break;
         case 'piercing_bore':
           s.pierce += Math.round(m.p.pierce * k);
-          out.push(s);
-          break;
-        case 'heavy_slug':
-          s.damage *= 1 + m.p.damageBonus * k;
-          s.knockback += m.p.knockbackBonus * k;
           out.push(s);
           break;
         default:
@@ -313,7 +240,7 @@ export class HitResolver implements HitHandler {
     let steam: SlotMod<Extract<TieredModDef, { id: 'steam' }>> | null = null;
     for (const m of this.pipeline().barrel) {
       if (ON_FIRE.has(m.id) || m.id === 'ricochet') continue;
-      if (m.chain !== b.chain || (m.critOnly && !b.crit)) continue;
+      if (m.critOnly && !b.crit) continue;
       if (m.id === 'split_shot' && b.generation > 0) continue; // children never split again
       if (m.id === 'steam' && (!steam || m.p.blastDamage * m.k > steam.p.blastDamage * steam.k)) steam = m;
       this.effect(m, b, e, x, y);
@@ -325,9 +252,7 @@ export class HitResolver implements HitHandler {
 
   onStop(b: Bullet, _e: Enemy, x: number, y: number): boolean {
     if (b.generation > 0) return false; // children never bounce
-    const ric = this.pipeline().barrel.find(
-      (m) => m.id === 'ricochet' && m.chain === b.chain && (!m.critOnly || b.crit),
-    );
+    const ric = this.pipeline().barrel.find((m) => m.id === 'ricochet' && (!m.critOnly || b.crit));
     if (!ric || ric.id !== 'ricochet') return false;
     if (b.bouncesLeft === -1) b.bouncesLeft = Math.round(ric.p.bounces * ric.k);
     if (b.bouncesLeft <= 0) return false;
@@ -347,6 +272,7 @@ export class HitResolver implements HitHandler {
     b.damage *= ric.p.damageFactor;
     b.pierceLeft = 0;
     b.bouncesLeft--;
+    b.bounced = true;
     return true;
   }
 
@@ -359,11 +285,24 @@ export class HitResolver implements HitHandler {
     const k = m.k;
     switch (m.id) {
       case 'ember_shot':
-        if (e.active) this.status.applyBurn(e, m.p.dps * k, m.p.durationSec, m.p.maxStacks);
+        if (e.active)
+          this.status.applyBurn(e, m.p.dps * k, m.p.durationSec, m.p.maxStacks, {
+            damage: m.p.igniteDamage * k,
+            radius: u(m.p.igniteRadius),
+          });
         break;
       case 'venom_shot':
         if (e.active)
-          this.status.applyPoison(e, m.p.dps * k, m.p.durationSec, m.p.spreadTargets, u(m.p.spreadRadius));
+          this.status.applyPoison(
+            e,
+            m.p.dps * k,
+            m.p.durationSec,
+            m.p.spreadTargets,
+            u(m.p.spreadRadius),
+            true,
+            1,
+            (m.p.vulnPct / 100) * k,
+          );
         break;
       case 'thunder_spark':
         this.status.chainLightning(
@@ -405,8 +344,8 @@ export class HitResolver implements HitHandler {
         if (e.active) {
           this.status.applyBurn(e, m.p.burnDps * k, m.p.burnSec, m.p.maxStacks);
           this.status.applyPoison(e, m.p.poisonDps * k, m.p.poisonSec, 0, 0, false);
-          // Only enemies Brimstone itself hit can burst: its chain, and a crit-chamber Brimstone
-          // only on crits (it only runs on crit bullets).
+          // Only enemies Brimstone itself hit can burst: a crit-chamber Brimstone only on crits
+          // (it only runs on crit bullets).
           this.status.markBlast(e, m.p.blastDamage * k, u(m.p.blastRadius));
         }
         break;
@@ -472,7 +411,6 @@ export class HitResolver implements HitHandler {
           spreadDeg: 0,
           crit: false,
           volleyId: src.volleyId,
-          chain: src.chain,
         },
         x,
         y,

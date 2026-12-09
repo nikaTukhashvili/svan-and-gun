@@ -10,7 +10,7 @@
  * Pure: positions are world pixels; the scene draws enemy i with sprite i.
  */
 import type { EventBus } from '../core/eventBus';
-import type { GameEvents } from '../core/events';
+import type { DamageSource, DeathStatus, GameEvents } from '../core/events';
 import { segmentCircle } from '../core/geometry';
 import { u } from '../core/math';
 import type { RNG } from '../core/rng';
@@ -86,6 +86,11 @@ export interface Enemy {
   frostbiteMult: number;
   /** Highest burn stack cap among the burns on it (burns merge: the strongest numbers win). */
   burnMax: number;
+  /** Ember Shot: at max burn stacks it ignites for this much in `igniteRadius` px (0 = never). */
+  igniteDamage: number;
+  igniteRadius: number;
+  /** Venom Shot: while poisoned it takes this much more damage from everything but poison (0.15 = +15%). */
+  poisonVuln: number;
   /** True while its death is being handled: it cannot be damaged or killed again (chain bursts). */
   dying: boolean;
   /** Brimstone touched it: if it dies burning and poisoned, it bursts for this (0 = no burst). */
@@ -217,6 +222,9 @@ export class EnemySystem {
         shatter: 0,
         frostbiteMult: 1,
         burnMax: 0,
+        igniteDamage: 0,
+        igniteRadius: 0,
+        poisonVuln: 0,
         blastDamage: 0,
         blastRadius: 0,
         dying: false,
@@ -317,6 +325,7 @@ export class EnemySystem {
     e.chillStacks = e.chillTime = e.chillSlow = e.frozenTime = e.freezeImmune = e.shatter = 0;
     e.frostbiteMult = 1;
     e.burnMax = e.blastDamage = e.blastRadius = 0;
+    e.igniteDamage = e.igniteRadius = e.poisonVuln = 0;
     e.dying = false;
     e.isBoss = false;
     e.hitFlash = 0;
@@ -330,13 +339,22 @@ export class EnemySystem {
   }
 
   /** Damage from any source. Returns damage dealt. Kills at 0 HP. */
-  damage(e: Enemy, raw: number, ignoreDefence: boolean, byStatus = false, crit = false): number {
+  damage(
+    e: Enemy,
+    raw: number,
+    ignoreDefence: boolean,
+    byStatus = false,
+    crit = false,
+    source: DamageSource = 'other',
+  ): number {
     if (!e.active || e.dying) return 0;
     if (!byStatus && e.frozenTime > 0) raw *= 1 + e.shatter; // shatter: hits on a frozen enemy
+    // Venom weakens: a poisoned enemy takes more from everything except the poison itself.
+    if (e.poisonTime > 0 && e.poisonVuln > 0 && source !== 'poison') raw *= 1 + e.poisonVuln;
     const amount = ignoreDefence ? raw : applyDefence(raw, e.defence, this.opts.config.combat.minDamage);
     e.hp -= amount;
     if (!byStatus) e.hitFlash = HIT_FLASH_SEC;
-    this.opts.bus.emit('enemy:damaged', { uid: e.uid, x: e.x, y: e.y, amount, crit, byStatus });
+    this.opts.bus.emit('enemy:damaged', { uid: e.uid, x: e.x, y: e.y, amount, crit, byStatus, source });
     if (e.hp <= 0) {
       if (e.immortal)
         e.hp = e.maxHp; // the whole hit still counts, so DPS is not capped by HP
@@ -354,9 +372,18 @@ export class EnemySystem {
       const b = this.opts.config.enemies.elite.deathBurst;
       this.bursts.push({ x: e.x, y: e.y, timeLeft: b.delaySec, radius: u(b.radius), damage: b.damage });
     }
+    const deathStatus: DeathStatus =
+      e.frozenTime > 0 ? 'frozen' : e.burnStacks > 0 ? 'burning' : e.poisonTime > 0 ? 'poisoned' : null;
     this.onKill?.(e); // before release, while statuses are still readable (poison spread)
     this.release(e);
-    this.opts.bus.emit('enemy:killed', { type: e.def.id, elite: e.elite, x: e.x, y: e.y, byStatus });
+    this.opts.bus.emit('enemy:killed', {
+      type: e.def.id,
+      elite: e.elite,
+      x: e.x,
+      y: e.y,
+      byStatus,
+      status: deathStatus,
+    });
   }
 
   /** Called with each enemy as it dies, before its slot is freed. */
@@ -713,7 +740,8 @@ export class EnemySystem {
         best.kbx += (b.vx / speed) * push;
         best.kby += (b.vy / speed) * push;
       }
-      this.damage(best, b.damage * (b.crit ? config.combat.critMultiplier : 1), false, false, b.crit);
+      const source = b.generation > 0 ? 'shard' : b.bounced ? 'ricochet' : 'gun';
+      this.damage(best, b.damage * (b.crit ? config.combat.critMultiplier : 1), false, false, b.crit, source);
       handler?.onHit(b, best, firstOfVolley, hx, hy);
 
       if (b.pierceLeft > 0) {

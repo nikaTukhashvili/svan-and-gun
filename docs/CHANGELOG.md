@@ -12,7 +12,133 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
-_Nothing yet._
+Nothing yet.
+
+## 2026-12-10
+
+Merged to `main` (branches `declutter-fission` and `visual-polish`) so friends can playtest the live build.
+
+### Visual polish V1: the autumn valley
+
+The background, decided with the user: autumn dusk, procedural.
+- **Ground:** dry autumn grass with soft lighter, darker and rusty patches instead of the dark green grid; dirt paths wind out from the Svan tower to every side of the map; fallen leaves, pebbles, dry grass tufts and a few late flowers, never on an obstacle. The same map always looks the same (seeded by the map id).
+- **Buildings and rocks are drawn:** the Svan tower with its pyramid slate roof and battlements, stone houses with gabled slate roofs and chimneys, the church with its red roof, dome and cross, mossy faceted rocks, wooden fences. Each casts a shadow by its height (the tower's is longest). Collision is unchanged.
+- **The edge of the map:** the ground darkens toward it, with boulders and pines standing half outside.
+- **Mood:** falling leaves and low drifting mist (both off with "Reduce effects"), a soft vignette, and light that goes from late-afternoon gold to a rosy dusk as the boss nears.
+- **Performance:** flat layers are baked once into one half-resolution texture (hundreds of overlapping soft sprites cost too much). 60 FPS (the cap) with 60 enemies on a laptop GPU; headless Chromium without a GPU drops from ~40 to ~12–15 FPS. Not checked on a phone yet.
+- Tests: new `valley.test.ts` (scatter repeatable and off obstacles, winding paths, border points, the dusk light curve). Three e2e tests waited fixed wall-clock times, and failed once the slower software renderer let the game clock fall behind real time: the reload tests (`player-and-gun.spec.ts`) now wait on game state, and the scrap/chest test (`upgrades.spec.ts`) has a longer deadline.
+
+### Visual polish V2: creatures and the Svan
+
+The user asked for the enemies next (before the V1 valley) and for the hero. All drawn in code at boot; Phase 2 art can replace each texture.
+- **Creatures from the folklore**, each built around its old shape and colour so they still read at a glance: the Kaji Imp (horns, bat wings, tail, toothy grin), Ali (a hooded hag seen from above, hair streaming behind, claws ahead), Ochopintre (a goat-legged forest spirit with curved horns, hooves and the horn on its chest), Rokapi (a hooded caster with a glowing staff), the Devi Brute (a three-headed giant) and the boss, the Devi Chieftain (five heads, a crown and a club).
+- **The Svan:** the hero now looks like one: a round grey Svan felt cap with its dark cross, a beard, a chokha with cartridge holders (gazyri) and a dagger, and a rifle that turns with the aim instead of a grey bar. He faces where he aims and sways while walking.
+- **Life:** creatures bob and squash, waddle while walking, face the way they go, squash when hit, and grow out of a puff of dust when they spawn. Elites wear a turning gold crown ring.
+- **Deaths show what killed them:** ice shards when frozen, embers and ash when burning, a green splash when poisoned, otherwise debris in the creature's colour; bigger for elites and the boss.
+- **Attack warnings:** Ochopintre's charge and Ali's dash paint their lane on the ground during the wind-up, filling as the attack nears; a Rokapi about to cast glows with a turning sigil.
+- Code: `scenes/art/creatures.ts` (new), `enemy:killed` gains `status`. Deviation from the plan: no ground crack under spawns yet (it belongs with the V1 ground), and no elite trait icon.
+- Tests: `enemies.test.ts` (the kill event's status, frozen > burning > poisoned); e2e `visuals.spec.ts` spawns every creature and the boss without errors (screenshots for review).
+
+### Visual polish V0: shadows, particles, "Reduce effects"
+
+First stage of the visual polish plan ([VISUAL_PLAN.md](VISUAL_PLAN.md), branch `visual-polish`; decided with the user: autumn dusk, procedural, juicy by default with an off switch).
+- **Soft shadows** under the player, enemies (scaled to their size, the boss and elites included), pickups (shrinking as they bob up) and crates and powder barrels. Obstacles cast a shadow down-right, as from a low evening sun.
+- **Particles:** a shared, pooled particle helper (sparks, puffs, debris, embers). First use: every kill bursts into a puff and debris in the enemy's colour, bigger for elites.
+- **"Reduce effects"** in Settings (next to Screen shake): halves particles now, and will turn off ambient effects and trails as later stages add them. Older saves load with full effects.
+- A cosmetic RNG for looks, kept apart from the run's seed, so effects never change a run.
+- Decided: visual constants stay in the scene files, not `public/data` (they are not gameplay numbers). Deviation from the plan: "Reduce effects" does not turn off screen shake, which already has its own switch.
+- Tests: `cosmeticRng.test.ts` (repeatable, not the gameplay sequence), a save test for the new setting's default, e2e `visuals.spec.ts` (kills emit particles, "Reduce effects" emits fewer, no console errors). New hooks `run.state().particlesEmitted` and `meta.setSettings()`.
+
+### Element rework: Ember and Venom get their own jobs, every element gets visual impact
+
+From a review with the user (2026-12-09): Ember and Venom felt the same. Both were plain damage over time, neither showed on the enemy (only small green numbers, the same for both), bullets never showed the barrel, and their levels added no damage (only max stacks or spread targets).
+- **Ember Shot builds up and explodes:** at max stacks (5) the burn **ignites**, a 24-damage burst in 2.5 units around the enemy (itself included, ignoring defence), then the stacks reset. Max stacks no longer grow with level (that would slow the ignite down); levels add burn per stack, ignite damage and radius. Only Ember's burn ignites; hybrid burns (Plasma, Brimstone, Steam) don't, unless Ember is on the same enemy. Brimstone keeps its on-death burst: that one needs burn and poison and fires on death, while Ember's ignite fires on live enemies.
+- **Venom Shot weakens and spreads:** poisoned enemies take **+15% damage** from everything but the poison (+5% per level), and the spread keeps it. Poison per second went from 8 to 6 at level I (+1.5 per level) to pay for it; the spread radius grows a little with level.
+- **Visuals and sound:** bullets take the barrel's element and hybrid colors. Burning enemies are tinted orange with one flame per stack and a pulsing ring one stack before they ignite; poisoned enemies are tinted green with bubbles, and a ring at their feet while weakened. Ignites get a shockwave ring and a new `ignite` sound; a poison spread draws a green trail to each new host and plays a new `spread` sound. Damage numbers take their source's color (burn orange, poison green, lightning yellow, ignite big red-orange).
+- Data: `barrelMods.json` Ember (`igniteDamage`, `igniteRadius`) and Venom (`vulnPct`), schema first. New `DamageSource` `ignite` (damage breakdown "Ignite (Ember Shot)"). GDD (barrel module table, new element-identity paragraph, flat-damage open question) and TDD (mod pipeline steps 7 and 8, damage sources, test list) updated.
+- Tests: the pellet-rule burn test now ends in an ignite; new `modPipeline.test.ts` tests for the ignite (area, source, stack reset), hybrid burns not igniting on their own, Venom's weakening (not on poison), the spread keeping it and being recorded, and Venom Shot from the barrel applying it.
+
+### Damage breakdown; 6-slot barrels; mobile verified
+
+- **Damage breakdown** on the results screen (new DAMAGE column) and the build sheet (under the stats): the share of the run's damage from each source, biggest first (the gun by name, Split Shot shards, Ricochet, lightning chains, burn, poison, bursts, Grenade Mag, powder barrels). Players see what their build does; playtests give balance numbers. Every enemy hit now carries a `source` (`enemy:damaged`), counted by the new pure `DamageLog`; burn and poison ticks are dealt as two hits so they can be told apart. Test hook `run.damage()`.
+- **Every gun has 6 barrel slots** (were Long Gun 8, Double Barrel 8, Scrap SMG 7 with the crit chamber). With no duplicate modules there are only 7 different ones (4 elements, 3 grey) and a Mutation turns two into one, so the old barrels could never fill; with 6, what to keep is a choice. More grey modules stay an open question.
+- **Mobile:** played on a real phone by the user and it works, so the mobile play-test is done.
+- Tests: new `damageLog.test.ts` (sums, order, lines); source tagging for gun, ricochet, shard, lightning, burn and poison in `modPipeline.test.ts`; e2e in `meta.spec.ts` (shooting fills the breakdown, build sheet and results screen show it).
+
+### One upgrade rule for every gun part
+
+From a review of the upgrade system: five different max-level rules, four words for "level", duplicate modules that stacked (except a second Ricochet, which did nothing), placement machinery that only served adjacency, final hybrids and a plain Core Tier stat card all broke the pattern. Decided with the user on 2026-12-09:
+- **One max level, III** (`config.slots.maxLevel`, was `maxElementTier`) for elements, hybrids, grey modules, muzzle pieces and support perks (the registry checks every perk has that many levels). Levels read the same everywhere: roman numerals, "III MAX" at the top. Items keep their own levels (rarity depends on levels 3 and 5).
+- **A card for something the gun has always upgrades it**, wherever it is dropped, and a maxed thing is never offered (Fission skips it too). No duplicate modules or pieces any more, which also fixes the wasted second Ricochet.
+- **Hybrids grow:** a Mutation makes the hybrid at level I, and its card (Favor of the Gods, offered once owned) takes it to III. Hybrid base numbers were rebased to their old level-III values, so a fresh hybrid is exactly as strong as before.
+- **Mutation without adjacency:** any two different maxed elements can mutate. Each Mutation card names its hybrid ("Plasma: Ember Shot III + Thunder Spark III") and applies on click.
+- **The barrel and the muzzle are sets:** upgrade and Mutation cards apply on click; a new module or piece clicked goes into the first empty slot, and only a full row asks which one to replace. Insert-and-slide, moving and swapping are gone.
+- **Paths split by job:** Favor of the Gods = what happens on a hit (elements, hybrid upgrades, grey modules, Mutations); Gunsmith = the shape of the shot and handling (muzzle pieces, magazine work). A path with nothing to offer is hidden; if neither has anything, the level-up passes silently.
+- **Core Tier removed** (+10% damage / +5% fire rate per tier, up to V): `guns.json > tierBonus`, `config.slots.maxCoreTier`, the card, and the Core Tier shown on the level-up screen, build sheet, HUD, results screen and Training Ground panel. The core box now shows the gun's name. Balance: guns lose up to +40% damage / +20% fire rate late in a run; watch for it in the playtest.
+- Card text: upgrade cards say "UPGRADE → II" and show the numbers at the new level; new ones say "NEW".
+- Data: `cards.json` paths and `typeWeights` (new `hybrid`, no `coreTier`, grey 3 → 2); `CardTypeSchema` gains `hybrid`. Code: `fusion.ts` rewritten (`place`, `mutationOptions`, `mutate`, `firstEmpty`, `ownedIndex`; `neighbours`, `moveModule`, `previewMutate`, `Side` removed), `build.ts` (`needsSlot`, `openPaths`, `applyCard(data, target, card, slot?)`, no `swapSlots`), `muzzle.ts` (`placeMuzzle`/`previewMuzzle` take the max level, no `moveMuzzle`), `computeWeaponStats(gun, stats, mods)`.
+- Tests: `fusion.test.ts` and `build.test.ts` rewritten for the set rules (the card-draw property test also checks the max level and no duplicates); muzzle, Fission, weapon and Frostbite tests updated; e2e: new level-up tests for click-to-upgrade, Mutation on click and fill/replace (`upgrades.spec.ts`), and the workbench test for the set rules (`playground.spec.ts`).
+
+### Every barrel slot open from the start
+
+- Removed the barrel slot level locks (4 slots at the start, then one more at levels 4, 7, 10 and 13). A locked slot did nothing but show "Lv 7": the barrel already fills up one module per level-up, so the lock only got in the way of placing and sliding modules.
+- Gone with them: `config.json > slots.barrelUnlockLevels` and its registry checks, `slotUnlockLevels`, `openSlots`, `allOpen`, the `open` parameter of `place`, `previewPlace` and `applyCard`, and the locked-slot look and the unlocked/unlockLevel hooks of the level-up screen.
+- Tests: the slot-unlock tests and the two locked-slide tests are removed (276 unit tests, was 280); the slide test now checks right-first sliding on an open barrel; the card-draw property test places modules in any slot. Also fixed a flaky Training Ground e2e test: it now waits for the Ember Shot burn to stop ticking before checking that "Reset meters" clears the meter.
+
+### Double Barrel: one barrel instead of two halves
+
+- The Double Barrel's barrel was split into two halves of 4 that took turns shot by shot, but both halves shared one muzzle. That only meant half the slots on every shot, plus extra rules (nothing fused, mutated or slid across the gap) and a split on the screens, without any real choice. It is now one 8-slot barrel like the Long Gun. It still stands out through its core (6 pellets, strong knockback, 2 shells, fast reload) and its starting Grenade Mag; the gun select card now says "Starts with Grenade Mag".
+- Considered instead: two barrels each with its own muzzle. Rejected for now: it adds a which-barrel choice to every muzzle card and a second muzzle row, right after the declutter.
+- Removed the split-barrel ("chains") concept entirely: `guns.json > barrel.chains` and its registry check, `BarrelLayout.chains/slotsPerChain`, `chainOfSlot`, `chainForVolley`, the `chain` field on shots, bullets and barrel modules, the chain gap in fusion, the LEFT/RIGHT BARREL tags and the gap drawn on the level-up screen and build sheet. Slots now open left to right (after a crit chamber).
+- Tests: the Double Barrel unlock test now checks it opens like the Long Gun; the mutation test checks the middle slots can mutate.
+
+### Dash with a cooldown
+
+- New **dash** to make movement more dynamic: Space (or Shift) on PC, a DASH button on touch (right edge, below RELOAD). A 3.5-unit burst in 0.18 s the way the player walks (or aims, when standing still). Hits are ignored during the dash, so you can go through enemies, shots and slam rings; it also ignores the Rokapi slow. Walls still stop it. Cooldown 2.5 s from the start of the dash.
+- Feedback: blue afterimages along the path, a whoosh sound, and a thin cooldown bar under the HP bar that turns bright when the dash is ready. A new tutorial prompt at 0:22.
+- Settles the GDD's open "dodge roll" question (it is a dash, not a roll, and there are no stamina charges).
+- Data: `config.json > dash` (distance, durationSec, cooldownSec, invulnerable), with a registry check that the cooldown is at least the duration. New event `player:dashed`, new input field `InputState.dash`, `PlayerHealth.evading`. Test hook: `state().dashing`, `state().dashReady`.
+- Tests: new `dash.test.ts` (direction, speed, duration, cooldown, distance covered); `spawnDirector.test.ts` counts the extra prompt; e2e: dash with Space in `player-and-gun.spec.ts` (distance, hit ignored, cooldown) and the DASH button in `touch.spec.ts`.
+
+### Fittings removed (streamlining the barrel)
+
+- Removed the three **fittings** (Booster ▶, ◀ Brace ▶, Overcharger), the modules that made their left/right neighbours stronger or weaker. The barrel felt messy: placement puzzles added clutter without adding new effects. Barrel modules: 4 elements, 6 hybrids, 3 grey (13, was 16).
+- Where a module sits now only matters for a Mutation (two maxed elements side by side). Per-slot strength `k` stays for the SMG crit chamber and element themes.
+- Gone with them: the `fitting` family and card type (`barrelMods.json`, `cards.json > typeWeights.fitting` and the Gunsmith path), `Pipeline.fittings`, the fitting card text, and fitting labels on the level-up screen, build sheet and Training Ground panel.
+- GDD and TDD updated. Tests: fitting tests in `modPipeline.test.ts` replaced by a "neighbours never change strength" test; `fusion`, `fission`, `build`, `data` unit tests and the barrel-layout e2e test in `upgrades.spec.ts` no longer use fittings. The Training Ground e2e test drags muzzle chips from one row higher (the fitting row is gone).
+
+### Fission orbs (replace the Tinker card)
+
+- Borrowed from Ball x Pit. A **Fission orb** drops during the run, about once a minute: none from ordinary kills before 0:50, then a 55 s gap, then 2% per kill, and the first kill after 80 s always drops one (pity timer). Every elite drops one. None during the boss fight.
+- Picking one up gives 1–5 random +1 upgrades (weighted towards 1–2) to things the player owns: barrel modules (+1 tier, elements stop at III), muzzle pieces, support perks (up to their max) and worn items (+1 level, rolling the extra stat at 3 and 5). It applies on the spot with **no pause** and a banner lists what went up. With nothing to upgrade it gives 25 scrap.
+- **The Tinker level-up card is removed**: Fission does its job, and level-ups stay pure choices with one pause fewer.
+- The build sheet's TINKER column became FISSION (one line per orb). The Training Ground panel has a "Drop Fission orb" button. New orb texture (violet core in a ring of the four element colours) and sound.
+- New data `drops.json > fission` (schema, and a registry check that `minGapSec < maxGapSec`). New event `fission:applied`. Test hook: `run.dropFission()`, `run.fissions()`.
+- Not built: Fusion (two maxed modules in one slot) and gear evolution. They stay open ideas.
+- Tests: new `fission.test.ts` (candidates, caps, counts, item extras, drop timer and pity gap); new e2e test in `items.spec.ts` (orb picked up, upgrades applied, no pause, build sheet).
+
+### Declutter: fewer upgrades that did the same job
+
+77 upgrade sources down to about 65, so each one is distinct.
+- **Barrel vs muzzle:** the barrel now decides what happens on a hit, and the muzzle decides the shape of the shot.
+  - Removed Twin Shot (same job as Flared Muzzle), Long Rifling (Rifled Crown) and Heavy Slug (Heavy Crown).
+  - Grey modules: Ricochet, Piercing Bore, Split Shot.
+- **Mirror fittings:** removed ◀ Booster and Siphon. Modules can be moved freely, so a mirror never offered anything new. (The remaining fittings were removed later; see *Fittings removed*.)
+- **Muzzle:** Scatter Mouth merged into Flared Muzzle, which now has −15% damage per bullet (−8% per level). There are 6 pieces.
+- **Minor stats:**
+  - Removed bullet speed (Far Ring, the extra stat, the Market buff) and reload speed (the extra stat, the Market buff). Bullet speed now comes only from the Rifled Crown, and reload from Quick Hands and the Hat of Focus.
+  - The Hat of the Tower Keeper's main stat is damage instead of reload speed.
+  - Pickup radius and scrap gain are no longer extra stats; each still has a Market buff and an item theme.
+  - Items roll 6 extra stats: move speed, damage, fire rate, max HP, HP regen, armour.
+- **Name clash:** Wolf Cloak (max HP theme) was renamed **Burka** (the Georgian felt cloak), so it no longer sounds like the Wolf-pelt Cloak legendary.
+- **Save v2:** loading a v1 save refunds the silver spent on the two removed Market buffs, at their old costs.
+- The build sheet drops the Bullet speed stat row.
+- Tests (276 unit in total):
+  - The data scope test now expects 4/6/3/3 modules and 10 buffs.
+  - Unit and e2e tests that used the removed modules now use the remaining ones.
+  - New save-migration test.
+  - The workbench e2e follows the 6-piece muzzle row.
+  - Every e2e spec passes when run one at a time.
 
 ## 2026-11-23
 
