@@ -3,7 +3,7 @@
  * Uses real keyboard and mouse input; numbers have slack for headless frame timing.
  */
 import { expect, test } from '@playwright/test';
-import { gamePoint, holdKey, runState, startRun, trackErrors } from './helpers';
+import { gamePoint, holdKey, runState, startRun, trackErrors, waitGameTime } from './helpers';
 
 test('WASD moves the player', async ({ page }) => {
   const errors = trackErrors(page);
@@ -25,20 +25,22 @@ test('Space dashes the way the player walks, ignores hits, then waits for its co
   await page.keyboard.down('d');
   // While the dash runs (0.18 s), a hit does nothing. The page polls every animation frame and
   // hits the player in the same frame it sees the dash, so no Playwright round trip sits between.
-  const takenP = page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const tick = () => {
-          const run = window.__svan!.run!;
-          if (run.state().dashing) resolve(run.damagePlayer(10));
-          else requestAnimationFrame(tick);
-        };
-        tick();
-      }),
-  );
+  // The poll is installed (and awaited) before Space is pressed: key events and evaluate calls
+  // reach the page by different routes, so a busy page could see the dash before the poll.
+  await page.evaluate(() => {
+    const w = window as unknown as { __dashHit: Promise<number> };
+    w.__dashHit = new Promise<number>((resolve) => {
+      const tick = () => {
+        const run = window.__svan!.run!;
+        if (run.state().dashing) resolve(run.damagePlayer(10));
+        else requestAnimationFrame(tick);
+      };
+      tick();
+    });
+  });
   await page.keyboard.press('Space');
-  const taken = await takenP;
-  await page.waitForTimeout(300);
+  const taken = await page.evaluate(() => (window as unknown as { __dashHit: Promise<number> }).__dashHit);
+  await waitGameTime(page, 0.3);
   await page.keyboard.up('d');
   const after = await runState(page);
   expect(taken).toBe(0);
@@ -50,9 +52,9 @@ test('Space dashes the way the player walks, ignores hits, then waits for its co
 
   // A second press during the cooldown does nothing.
   await page.keyboard.press('Space');
-  await page.waitForTimeout(100);
+  await waitGameTime(page, 0.1);
   expect((await runState(page)).dashing).toBe(false);
-  await page.waitForFunction(() => window.__svan!.run!.state().dashReady, null, { timeout: 4_000 });
+  await page.waitForFunction(() => window.__svan!.run!.state().dashReady, null, { timeout: 15_000 });
   expect(errors).toEqual([]);
 });
 
@@ -126,11 +128,14 @@ test('hits respect invulnerability, and 0 HP ends the run', async ({ page }) => 
   expect(taken).toEqual([10, 0]); // the second hit lands inside the 0.5 s window
   expect((await runState(page)).hp).toBe(90);
 
-  await page.waitForTimeout(700);
+  // The window is game time: wait for it to end, not for wall time.
+  const vulnerable = () =>
+    page.waitForFunction(() => !window.__svan!.run!.state().invulnerable, null, { timeout: 10_000 });
+  await vulnerable();
   await page.evaluate(() => window.__svan!.run!.damagePlayer(10));
   expect((await runState(page)).hp).toBe(80);
 
-  await page.waitForTimeout(700);
+  await vulnerable();
   await page.evaluate(() => window.__svan!.run!.damagePlayer(500));
   const s = await runState(page);
   expect(s).toMatchObject({ hp: 0, ended: true, result: 'defeat' });

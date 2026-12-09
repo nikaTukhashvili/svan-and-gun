@@ -137,8 +137,11 @@ export interface SvanTestHook {
   /** Stop every scene and open the Training Ground with this gun. */
   startPlayground(gunId: string): void;
   run?: RunDebugApi;
-  /** Slot centres on the open level-up screen (game coordinates), or null when it is closed. */
-  levelUpSlots(): { y: number; barrel: number[]; muzzle: number[] } | null;
+  /**
+   * Slot centres on the open level-up screen (game coordinates), or null when it is closed.
+   * `busy` while a merge or upgrade animation plays (drops are ignored until it ends).
+   */
+  levelUpSlots(): { y: number; barrel: number[]; muzzle: number[]; busy: boolean } | null;
   /** The save (MetaState): read it, give silver, change settings, wipe it. */
   meta?: {
     state(): SaveV1;

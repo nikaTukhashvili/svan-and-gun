@@ -13,7 +13,7 @@ test('the Devi Chieftain comes out at 5:30, spawns halve, phases change, killing
     window.__svan!.run!.setGodMode(true);
     window.__svan!.run!.spawnBoss();
   });
-  await page.waitForFunction(() => window.__svan!.run!.boss() !== null, null, { timeout: 3_000 });
+  await page.waitForFunction(() => window.__svan!.run!.boss() !== null, null, { timeout: 10_000 });
   expect(await page.evaluate(() => window.__svan!.run!.boss())).toMatchObject({ phase: 1, hp: 4000 });
   expect((await runState(page)).maxAlive).toBe(45); // 90 x 0.5 during the boss
   await page.screenshot({ path: test.info().outputPath('boss.png') });
@@ -24,11 +24,13 @@ test('the Devi Chieftain comes out at 5:30, spawns halve, phases change, killing
   await page.waitForFunction(() => window.__svan!.run!.boss()?.phase === 3);
 
   await page.evaluate(() => window.__svan!.run!.damageBoss(5000));
+  // A 2 s retake moment, then 1.5 s on the outcome: game time, which runs well behind wall time
+  // without a GPU (CI), so the timeouts are generous.
   await page.waitForFunction(() => window.__svan!.run!.state().result === 'victory', null, {
-    timeout: 5_000,
+    timeout: 20_000,
   });
   await page.waitForFunction(() => window.__svan!.activeScenes().includes('results'), null, {
-    timeout: 5_000,
+    timeout: 20_000,
   });
   await page.screenshot({ path: test.info().outputPath('results-victory.png') });
 

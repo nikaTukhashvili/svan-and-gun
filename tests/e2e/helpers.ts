@@ -46,6 +46,17 @@ export function runState(page: Page): Promise<RunDebugState> {
   return page.evaluate(() => window.__svan!.run!.state());
 }
 
+/**
+ * Wait until the run clock has moved `seconds` forward. Use this, not waitForTimeout, for anything
+ * measured in game time: without a GPU (GitHub's runners) the game runs well behind real time.
+ */
+export async function waitGameTime(page: Page, seconds: number, timeout = 20_000): Promise<void> {
+  const start = (await runState(page)).timeSec;
+  await page.waitForFunction(([t0, s]) => window.__svan!.run!.state().timeSec >= t0! + s!, [start, seconds], {
+    timeout,
+  });
+}
+
 /** Hold a key for `ms` milliseconds of real time. */
 export async function holdKey(page: Page, key: string, ms: number): Promise<void> {
   await page.keyboard.down(key);

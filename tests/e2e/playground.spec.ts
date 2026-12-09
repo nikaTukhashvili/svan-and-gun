@@ -3,7 +3,7 @@
  * soak damage without dying and the DPS meter reads it.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { clickGame, gamePoint, trackErrors, waitForBoot } from './helpers';
+import { clickGame, gamePoint, trackErrors, waitForBoot, waitGameTime } from './helpers';
 
 const dps = (page: Page) => page.evaluate(() => window.__svan!.run!.playground!.dps());
 
@@ -64,19 +64,15 @@ test('shooting the dummy fills the meter; the dummy never dies; reset clears it'
   await page.screenshot({ path: test.info().outputPath('training-ground.png') });
 
   // The first module is Ember Shot: its burn keeps ticking after the last hit. Wait until the meter
-  // stops moving, or a late tick lands between the reset and the read.
+  // stops moving for a game second, or a late tick lands between the reset and the read. Game
+  // time, not wall time: without a GPU (CI) the game runs well behind real time.
   let last = -1;
-  await expect
-    .poll(
-      async () => {
-        const now = (await dps(page)).total;
-        const settled = now === last;
-        last = now;
-        return settled;
-      },
-      { intervals: [700], timeout: 8_000 },
-    )
-    .toBe(true);
+  for (let i = 0; i < 10; i++) {
+    const now = (await dps(page)).total;
+    if (now === last) break;
+    last = now;
+    await waitGameTime(page, 1);
+  }
   await page.getByTestId('playground-reset-meters').click();
   expect((await dps(page)).total).toBe(0);
   await page.getByTestId('playground-reset-build').click();
@@ -94,7 +90,7 @@ test('switching the gun in the panel restarts the Training Ground with that gun'
 });
 
 test('B opens the workbench: drag modules onto the barrel, upgrade, remove, close', async ({ page }) => {
-  test.setTimeout(60_000); // about ten drags, each waiting for the upgrade animation
+  test.setTimeout(120_000); // about ten drags, each waiting for the upgrade animation (slow on CI)
   const errors = trackErrors(page);
   await openFromMenu(page);
   await page.keyboard.press('b');
@@ -108,7 +104,10 @@ test('B opens the workbench: drag modules onto the barrel, upgrade, remove, clos
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(900); // the merge animation
+    // Let the drop land (two frames), then wait out the merge animation, if one started.
+    const frame = await page.evaluate(() => window.__svan!.game.loop.frame);
+    await page.waitForFunction((f) => window.__svan!.game.loop.frame >= f + 2, frame);
+    await page.waitForFunction(() => !window.__svan!.levelUpSlots()?.busy, null, { timeout: 10_000 });
   };
   const barrel = () =>
     page.evaluate(() => window.__svan!.run!.build().barrel.map((s) => (s ? `${s.id}:${s.tier}` : null)));

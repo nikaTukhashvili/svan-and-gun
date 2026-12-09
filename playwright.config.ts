@@ -18,7 +18,12 @@ export default defineConfig({
     {
       name: 'e2e',
       testDir: 'tests/e2e',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 } },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        // E2E_NO_GPU=1 renders in software like GitHub's runners (no GPU), to reproduce CI timing locally.
+        launchOptions: process.env.E2E_NO_GPU ? { args: ['--disable-gpu'] } : {},
+      },
     },
     // Local only (npm run test:perf, headed): FPS in headless CI says nothing about real hardware.
     {

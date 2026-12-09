@@ -12,11 +12,11 @@ What we are working on, what comes next, and what is parked. What already change
 | Live build | https://nikatukhashvili.github.io/svan-and-gun/ (deploys from `main`) |
 | Working branch | `visual-polish` (merged to `main` 2026-12-10 with `declutter-fission`, live for friends' playtest; V3 and V4 still to do) |
 | Tests | 294 unit · e2e specs pass one file at a time |
-| Last updated | 2026-12-10 |
+| Last updated | 2026-12-10 (CI e2e fix on `visual-polish`) |
 
 ## Now
 
-- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations, V1 the valley and V2 creatures + the Svan done; next V3 combat VFX, V4 boss moments. Check the valley's frame rate on a phone (headless e2e without a GPU now runs at ~12–15 FPS, so wall-clock e2e waits need slack). Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
+- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations, V1 the valley and V2 creatures + the Svan done; next V3 combat VFX, V4 boss moments. Check the valley's frame rate on a phone (headless e2e without a GPU runs the game well behind real time; e2e waits use game time and game state, see `waitGameTime` in `tests/e2e/helpers.ts`). Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
 
 ## Next: close Phase 1
 

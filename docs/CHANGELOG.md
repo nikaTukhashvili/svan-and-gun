@@ -12,7 +12,16 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
-Nothing yet.
+### Fix: CI e2e red since the valley visuals
+
+GitHub's runners have no GPU, so the browser renders in software and the valley's full-screen layers (baked ground, light, vignette, mist) slow the game to well under real time (measured locally headless: ~0.6x game seconds per wall second; ~1x with those layers hidden). Frame deltas are capped, so the game clock fell behind wall time and tests that waited fixed wall-clock times ran out (5 failures on `main`).
+
+- New `waitGameTime(page, s)` helper in `tests/e2e/helpers.ts`: waits on the run clock, not wall time. The dash test uses it, and its hit probe is now installed before Space is pressed (key events and evaluate calls reach the page by different routes). The invulnerability test waits for `invulnerable` to clear. The Training Ground meter waits until it is still for a game second before the reset.
+- The workbench drag waits for the merge animation to end: `window.__svan.levelUpSlots()` now reports `busy`.
+- Boss victory and results timeouts raised (a 2 s retake moment plus 1.5 s on the outcome, in game time).
+- CI runs e2e with one worker (browsers no longer share the CPUs for software rendering), job timeout 15 → 25 min.
+- `E2E_NO_GPU=1` in `playwright.config.ts` renders in software locally, to reproduce CI timing.
+- No game changes. Tests: player-and-gun, boss and playground specs pass one file at a time locally in software rendering; 294 unit.
 
 ## 2026-12-10
 

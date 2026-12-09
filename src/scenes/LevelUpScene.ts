@@ -171,9 +171,9 @@ export class LevelUpScene extends Phaser.Scene {
   }
 
   /** Slot centres in game coordinates (e2e tests drag onto them). */
-  slotCenters(): { y: number; barrel: number[]; muzzle: number[] } {
+  slotCenters(): { y: number; barrel: number[]; muzzle: number[]; busy: boolean } {
     const xs = (kind: SlotKind) => this.slots.filter((s) => s.kind === kind).map((s) => s.x);
-    return { y: BARREL_Y, barrel: xs('barrel'), muzzle: xs('muzzle') };
+    return { y: BARREL_Y, barrel: xs('barrel'), muzzle: xs('muzzle'), busy: this.animating };
   }
 
   // ---------- drawing ----------
