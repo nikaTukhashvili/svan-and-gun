@@ -16,7 +16,7 @@ What we are working on, what comes next, and what is parked. What already change
 
 ## Now
 
-- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations and V2 creatures + the Svan done; next V1 the valley, then V2 creatures, V3 combat VFX, V4 boss moments. Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
+- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations and V2 creatures + the Svan done; next V1 the valley, then V3 combat VFX, V4 boss moments. Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
 
 ## Next: close Phase 1
 
