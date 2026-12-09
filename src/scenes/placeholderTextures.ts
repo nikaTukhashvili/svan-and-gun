@@ -28,6 +28,11 @@ export const TextureKeys = {
   powderBarrel: 'tex:powderBarrel',
   boss: 'tex:boss',
   eliteRing: 'tex:eliteRing',
+  /** Soft ground shadow (an ellipse that fades out), scaled per thing. */
+  shadow: 'tex:shadow',
+  /** Particles: a soft dot and a hard chip. */
+  fxDot: 'tex:fx:dot',
+  fxChip: 'tex:fx:chip',
   enemy: (id: string) => `tex:enemy:${id}`,
 } as const;
 
@@ -290,6 +295,31 @@ function generateProps(scene: Phaser.Scene): void {
   });
 }
 
+/** Width (px) of the shadow texture before scaling; its height is half of it. */
+export const SHADOW_WIDTH = 64;
+
+function generateFx(scene: Phaser.Scene): void {
+  // Shadow: stacked ellipses, darker in the middle, so the edge is soft.
+  make(scene, TextureKeys.shadow, SHADOW_WIDTH, SHADOW_WIDTH / 2, (g) => {
+    const steps = 8;
+    for (let i = 0; i < steps; i++) {
+      const k = 1 - i / steps;
+      g.fillStyle(0x000000, 0.09).fillEllipse(
+        SHADOW_WIDTH / 2,
+        SHADOW_WIDTH / 4,
+        SHADOW_WIDTH * k,
+        (SHADOW_WIDTH / 2) * k,
+      );
+    }
+  });
+  make(scene, TextureKeys.fxDot, 16, 16, (g) => {
+    for (let i = 0; i < 4; i++) g.fillStyle(0xffffff, 0.3 + 0.2 * i).fillCircle(8, 8, 8 - i * 2);
+  });
+  make(scene, TextureKeys.fxChip, 6, 6, (g) => {
+    g.fillStyle(0xffffff, 1).fillRect(0, 0, 6, 6);
+  });
+}
+
 export function generatePlaceholderTextures(scene: Phaser.Scene, data: GameData): void {
   // The Svan (the gun barrel is drawn on top by Player).
   const pr = u(data.config.player.radius);
@@ -298,6 +328,7 @@ export function generatePlaceholderTextures(scene: Phaser.Scene, data: GameData)
   makeShape(scene, TextureKeys.enemyProjectile, 'diamond', 6, 0xb455ff);
 
   generatePickups(scene);
+  generateFx(scene);
   generateProps(scene);
 
   make(scene, TextureKeys.eliteRing, ELITE_RING_RADIUS * 2 + 4, ELITE_RING_RADIUS * 2 + 4, (g) => {

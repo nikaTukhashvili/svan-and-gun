@@ -21,23 +21,23 @@ Make the Free Roam demo look and feel like a game before the Gate 1 playtest, wi
 
 - **Cosmetic only.** No gameplay change. Visual randomness never uses the gameplay `RNG` (it would shift run seeds); use a separate cosmetic RNG, the clock and enemy uids (as `EffectsLayer` already does).
 - **Scenes only.** Drawing code stays in `src/scenes` (`game/*View.ts`, `EffectsLayer`, `placeholderTextures.ts`, `Arena.ts`). `systems/` never learns about visuals. If a system has to report a moment (a spawn, a telegraph start), it goes out as an event or a drained list, like `status.blasts`.
-- **Numbers:** gameplay numbers stay in `public/data`. Purely visual constants (colours, particle counts) may live in a scene file, or in a new `public/data/visuals.json` if we want to tune them in the Training Ground (decide in V0).
+- **Numbers:** gameplay numbers stay in `public/data`. Purely visual constants (colours, particle counts) may live in a scene file, or in a new `public/data/visuals.json` if we want to tune them in the Training Ground (decided in V0: in code, see below).
 - **Performance budget:** 60 FPS with 90 enemies plus the boss on a mid laptop and on the phone. Prefer generated textures and pooled images or particle emitters over redrawing `Graphics` every frame. Each stage ends with the FPS stress test.
 - **Readability first.** Enemy bullets, telegraphs, pickups and the player must stay the most visible things on screen. Background detail stays dark and low-contrast.
-- **"Reduce effects" setting** (V0) turns off ambient particles, trails and screen shake, and halves particle counts, for weak devices and players who want a clean screen.
+- **"Reduce effects" setting** (V0) turns off ambient particles and trails and halves particle counts (screen shake keeps its own switch), for weak devices and players who want a clean screen.
 - **Phaser 4:** check `node_modules/phaser/types/phaser.d.ts` for the particle emitter and filter APIs (they changed from Phaser 3).
 
 ## Stages
 
 Each stage is one or a few commits on `visual-polish`, playable on its own.
 
-### V0 · Foundations (small)
+### V0 · Foundations (small) — done 2026-12-10, see the changelog
 
-- [ ] Cosmetic RNG (`scenes/fx/cosmeticRng.ts`), separate from the gameplay seed
-- [ ] A shared particle helper (`scenes/fx/Particles.ts`): pooled emitters for sparks, puffs, debris and embers, with a global intensity scale
-- [ ] **Soft shadows** under the player, enemies, pickups and obstacles (one generated ellipse texture, pooled). The cheapest big gain: everything sits on the ground
-- [ ] "Reduce effects" in Settings (save field + schema), read by the particle helper and the screen shake
-- [ ] Decide: visual constants in code, or `visuals.json` with a schema
+- [x] Cosmetic RNG (`scenes/fx/cosmeticRng.ts`), separate from the gameplay seed
+- [x] A shared particle helper (`scenes/fx/Particles.ts`): pooled emitters for sparks, puffs, debris and embers, with a global intensity scale. First use: a death puff and debris in the enemy's colour (V2 replaces it with proper deaths)
+- [x] **Soft shadows** under the player, enemies, pickups, props and obstacles (one generated ellipse texture, pooled; obstacles cast an offset shadow down-right, the low evening sun)
+- [x] "Reduce effects" in Settings (save field with a default, so old saves load), read by the particle helper. Screen shake keeps its own switch
+- [x] Decided: visual constants stay in the scene files (they are not gameplay numbers); no `visuals.json`
 
 ### V1 · Background: the valley
 
@@ -91,4 +91,4 @@ Each stage is one or a few commits on `visual-polish`, playable on its own.
 
 ## Open questions
 
-- Visual constants: in code, or in `visuals.json` for tuning? (Decide in V0.)
+None right now.

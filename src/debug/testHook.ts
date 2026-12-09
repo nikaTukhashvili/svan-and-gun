@@ -13,7 +13,7 @@ import type { ChestChoice, ChestKind, Equipment } from '../systems/items';
 import type { PlayerStats } from '../systems/stats';
 import type { LevelUpScene } from '../scenes/LevelUpScene';
 import type { DamageShare } from '../systems/damageLog';
-import { freshSave, type SaveSystem, type SaveV1 } from '../systems/save';
+import { freshSave, type SaveSystem, type SaveV1, type Settings } from '../systems/save';
 
 /** Snapshot of the current run for tests. Positions in units. */
 export interface RunDebugState {
@@ -38,6 +38,8 @@ export interface RunDebugState {
   maxAlive: number;
   kills: number;
   eliteKills: number;
+  /** Particles emitted this run (visual polish; fewer with "Reduce effects"). */
+  particlesEmitted: number;
   ended: boolean;
   result: RunResult | null;
   level: number;
@@ -137,8 +139,13 @@ export interface SvanTestHook {
   run?: RunDebugApi;
   /** Slot centres on the open level-up screen (game coordinates), or null when it is closed. */
   levelUpSlots(): { y: number; barrel: number[]; muzzle: number[] } | null;
-  /** The save (MetaState): read it, give silver, wipe it. */
-  meta?: { state(): SaveV1; setSilver(n: number): void; reset(): void };
+  /** The save (MetaState): read it, give silver, change settings, wipe it. */
+  meta?: {
+    state(): SaveV1;
+    setSilver(n: number): void;
+    setSettings(patch: Partial<Settings>): void;
+    reset(): void;
+  };
 }
 
 declare global {
@@ -180,6 +187,10 @@ export function installMetaHook(save: SaveSystem): void {
     state: () => JSON.parse(JSON.stringify(save.state)) as SaveV1,
     setSilver: (n) => {
       save.state.silver = n;
+      save.save();
+    },
+    setSettings: (patch) => {
+      Object.assign(save.state.settings, patch);
       save.save();
     },
     reset: () => {

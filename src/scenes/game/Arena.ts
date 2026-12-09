@@ -21,6 +21,9 @@ const GROUND = 0x26332a;
 const GRID = 0x2e3d33;
 const GRID_STEP_UNITS = 4;
 const GROUND_TILE_KEY = 'tex:groundTile';
+/** Obstacle shadows (px offset and opacity). */
+const SHADOW_OFFSET = { x: 7, y: 9 };
+const SHADOW_ALPHA = 0.28;
 
 export interface Arena {
   width: number;
@@ -56,6 +59,13 @@ export function buildArena(scene: Phaser.Scene, map: MapDef): Arena {
     shape
       .setStrokeStyle(2, Phaser.Display.Color.ValueToColor(color).darken(35).color)
       .setDepth(Depth.obstacles);
+    // A shadow cast down-right (low evening sun), so obstacles stand on the ground.
+    const sx = u(o.x) + SHADOW_OFFSET.x;
+    const sy = u(o.y) + SHADOW_OFFSET.y;
+    (o.shape === 'circle'
+      ? scene.add.circle(sx, sy, u(o.r), 0x000000, SHADOW_ALPHA)
+      : scene.add.rectangle(sx, sy, u(o.w), u(o.h), 0x000000, SHADOW_ALPHA)
+    ).setDepth(Depth.shadows);
     walls.add(shape);
     if (o.shape === 'circle') (shape.body as Phaser.Physics.Arcade.StaticBody).setCircle(u(o.r));
   }

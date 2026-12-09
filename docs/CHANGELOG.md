@@ -12,6 +12,16 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Visual polish V0: shadows, particles, "Reduce effects"
+
+First stage of the visual polish plan ([VISUAL_PLAN.md](VISUAL_PLAN.md), branch `visual-polish`; decided with the user: autumn dusk, procedural, juicy by default with an off switch).
+- **Soft shadows** under the player, enemies (scaled to their size, the boss and elites included), pickups (shrinking as they bob up) and crates and powder barrels. Obstacles cast a shadow down-right, as from a low evening sun.
+- **Particles:** a shared, pooled particle helper (sparks, puffs, debris, embers). First use: every kill bursts into a puff and debris in the enemy's colour, bigger for elites.
+- **"Reduce effects"** in Settings (next to Screen shake): halves particles now, and will turn off ambient effects and trails as later stages add them. Older saves load with full effects.
+- A cosmetic RNG for looks, kept apart from the run's seed, so effects never change a run.
+- Decided: visual constants stay in the scene files, not `public/data` (they are not gameplay numbers). Deviation from the plan: "Reduce effects" does not turn off screen shake, which already has its own switch.
+- Tests: `cosmeticRng.test.ts` (repeatable, not the gameplay sequence), a save test for the new setting's default, e2e `visuals.spec.ts` (kills emit particles, "Reduce effects" emits fewer, no console errors). New hooks `run.state().particlesEmitted` and `meta.setSettings()`.
+
 ### Element rework: Ember and Venom get their own jobs, every element gets visual impact
 
 From a review with the user (2026-12-09): Ember and Venom felt the same. Both were plain damage over time, neither showed on the enemy (only small green numbers, the same for both), bullets never showed the barrel, and their levels added no damage (only max stacks or spread targets).

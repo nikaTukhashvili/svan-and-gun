@@ -2,7 +2,11 @@ import Phaser from 'phaser';
 import { u } from '../../core/math';
 import type { EnemySystem } from '../../systems/enemies';
 import { Depth } from '../depth';
-import { ELITE_RING_RADIUS, FACING_SHAPES, TextureKeys } from '../placeholderTextures';
+import { ELITE_RING_RADIUS, FACING_SHAPES, SHADOW_WIDTH, TextureKeys } from '../placeholderTextures';
+
+/** Shadow width as a multiple of the enemy's radius, and how far below its centre it sits. */
+const SHADOW_SCALE = 2.3;
+const SHADOW_DROP = 0.75;
 
 /**
  * Hit / wind-up flash (white), frozen (ice fill), chilled (blue tint), burning (orange tint),
@@ -19,6 +23,7 @@ type Look = 'flash' | 'frozen' | 'chilled' | 'burning' | 'poisoned' | 'plain';
 export class EnemyView {
   private readonly images: Phaser.GameObjects.Image[] = [];
   private readonly rings: Phaser.GameObjects.Image[] = [];
+  private readonly shadows: Phaser.GameObjects.Image[] = [];
   private readonly uids: number[] = [];
   private readonly looks: Look[] = [];
 
@@ -27,6 +32,7 @@ export class EnemyView {
     private readonly system: EnemySystem,
   ) {
     for (let i = 0; i < system.capacity; i++) {
+      this.shadows.push(scene.add.image(0, 0, TextureKeys.shadow).setVisible(false).setDepth(Depth.shadows));
       this.rings.push(
         scene.add
           .image(0, 0, TextureKeys.eliteRing)
@@ -45,10 +51,12 @@ export class EnemyView {
     for (const e of this.system.enemies) {
       const img = this.images[e.index]!;
       const ring = this.rings[e.index]!;
+      const shadow = this.shadows[e.index]!;
       if (!e.active) {
         if (img.visible) {
           img.setVisible(false);
           ring.setVisible(false);
+          shadow.setVisible(false);
         }
         continue;
       }
@@ -63,10 +71,12 @@ export class EnemyView {
           .setAlpha(1)
           .setVisible(true);
         ring.setVisible(e.elite).setScale((e.radius + 6) / ELITE_RING_RADIUS);
+        shadow.setVisible(true).setScale((e.radius * SHADOW_SCALE) / SHADOW_WIDTH);
         this.setLook(e.index, 'plain');
       }
 
       img.setPosition(e.x, e.y);
+      shadow.setPosition(e.x, e.y + e.radius * SHADOW_DROP);
       if (e.elite) ring.setPosition(e.x, e.y);
       if (FACING_SHAPES.has(e.def.visual.shape)) {
         const fx = e.state === 'windup' ? e.dirX : e.vx;

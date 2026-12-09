@@ -131,13 +131,19 @@ export class SettingsScene extends Phaser.Scene {
       ),
       createButton(
         this,
-        cx,
+        cx - 165,
         505,
         `Screen shake: ${onOff(s.screenShake)}`,
         () => ((s.screenShake = !s.screenShake), changed()),
-        {
-          width: 380,
-        },
+        { width: 310 },
+      ),
+      createButton(
+        this,
+        cx + 165,
+        505,
+        `Effects: ${s.reduceEffects ? 'REDUCED' : 'FULL'}`,
+        () => ((s.reduceEffects = !s.reduceEffects), changed()),
+        { width: 310 },
       ),
       createButton(
         this,

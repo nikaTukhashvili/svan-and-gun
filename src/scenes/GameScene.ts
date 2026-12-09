@@ -84,6 +84,8 @@ import { getSave } from './meta';
 import { bindMusicKeys, startMusic } from './audio/Music';
 import { SFX_NAMES, sfxFor, type Sfx, type SfxName } from './audio/Sfx';
 import { DamageNumbers } from './game/DamageNumbers';
+import { Particles, REDUCED_INTENSITY } from './fx/Particles';
+import { SHADOW_WIDTH, TextureKeys } from './placeholderTextures';
 import { metaBonuses } from '../systems/market';
 import { muzzleLabel, roman, slotLabel } from '../ui/cardText';
 import { itemSummary, rarityCss, rarityName } from '../ui/itemText';
@@ -148,6 +150,8 @@ export class GameScene extends Phaser.Scene {
   private director!: SpawnDirector;
   private bulletView!: BulletView;
   private enemyView!: EnemyView;
+  private particles!: Particles;
+  private playerShadow!: Phaser.GameObjects.Image;
   private projectileView!: ProjectileView;
   private effects!: EffectsLayer;
   private cursor!: CursorOverlay;
@@ -262,6 +266,10 @@ export class GameScene extends Phaser.Scene {
     this.playerRadius = u(d.config.player.radius);
     this.player = new Player(this, u(map.playerStart.x), u(map.playerStart.y), this.playerRadius);
     this.physics.add.collider(this.player, this.arena.walls);
+    this.playerShadow = this.add
+      .image(this.player.x, this.player.y, TextureKeys.shadow)
+      .setScale((this.playerRadius * 2.3) / SHADOW_WIDTH)
+      .setDepth(Depth.shadows);
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.arena.width, this.arena.height);
@@ -342,6 +350,16 @@ export class GameScene extends Phaser.Scene {
       if (!byStatus) this.sfx.play(crit ? 'crit' : 'hit');
     });
     this.bus.on('enemy:killed', () => this.sfx.play('kill'));
+    // Visual polish V0: a death puff in the enemy's colour (V2 replaces it with proper deaths).
+    this.particles = new Particles(this, () =>
+      getSave(this).state.settings.reduceEffects ? REDUCED_INTENSITY : 1,
+    );
+    const enemyColors = new Map(d.enemies.map((e) => [e.id, parseInt(e.visual.color.slice(1), 16)]));
+    this.bus.on('enemy:killed', ({ type, elite, x, y }) => {
+      const color = enemyColors.get(type) ?? 0xb8b2a7;
+      this.particles.burst('puff', x, y, elite ? 10 : 5, color);
+      this.particles.burst('debris', x, y, elite ? 14 : 7, color);
+    });
     this.bus.on('player:damaged', () => this.sfx.play('hurt'));
     this.bus.on('player:dashed', () => this.sfx.play('dash'));
     this.bus.on('player:levelUp', () => this.sfx.play('levelUp'));
@@ -564,6 +582,7 @@ export class GameScene extends Phaser.Scene {
       this.enemies.enemies,
     );
     this.player.setBlinking(this.health.invulnerable, time);
+    this.playerShadow.setPosition(this.player.x, this.player.y + this.playerRadius * 0.75);
     this.cursor.draw(this.weapon, this.cursorPoint());
     this.numbers.update(dt);
     this.debug.update(dt);
@@ -1465,6 +1484,7 @@ export class GameScene extends Phaser.Scene {
         maxAlive: this.director.maxAliveAt(this.run.timeSec),
         kills: this.run.kills,
         eliteKills: this.run.eliteKills,
+        particlesEmitted: this.particles.emitted,
         ended: this.ended,
         level: this.progression.level,
         levelUpOpen: this.levelUpOpen,

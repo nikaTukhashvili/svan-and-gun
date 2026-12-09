@@ -46,6 +46,16 @@ describe('SaveSystem', () => {
     expect(s.notice).toBeNull();
   });
 
+  it('a save from before "Reduce effects" still loads, with full effects', () => {
+    const store = new MemoryStore();
+    const old = freshSave() as unknown as { settings: Record<string, unknown> };
+    delete old.settings.reduceEffects;
+    store.setItem(KEY, JSON.stringify(old));
+    const s = new SaveSystem(store, KEY, BROKEN);
+    expect(s.load().settings.reduceEffects).toBe(false);
+    expect(s.notice).toBeNull();
+  });
+
   it('starts fresh, and round-trips silver, buffs, scores and settings', () => {
     const store = new MemoryStore();
     const a = new SaveSystem(store, KEY, BROKEN);

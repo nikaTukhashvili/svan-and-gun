@@ -30,6 +30,8 @@ const SettingsSchema = z.strictObject({
   /** Auto follows the last device used (touch or keyboard and mouse). */
   controls: z.enum(CONTROL_SETTINGS).default('auto'),
   screenShake: z.boolean(),
+  /** Fewer particles, no ambient effects or trails (weak devices, a cleaner screen). */
+  reduceEffects: z.boolean().default(false),
   fullscreen: z.boolean(),
 });
 
@@ -64,6 +66,7 @@ export function freshSave(): SaveV1 {
       autoFire: false,
       controls: 'auto',
       screenShake: true,
+      reduceEffects: false,
       fullscreen: false,
     },
   };

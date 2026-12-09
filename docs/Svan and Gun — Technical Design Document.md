@@ -127,6 +127,7 @@ The GDD gives sizes and speeds in units. In code, 1 unit = 32 px, so the player'
 
 - Phase 1 uses one handwritten `maps/level1.json`: map size, player start, tower position, and a list of obstacle rectangles and circles. There is no tile editor yet; Tiled can replace this later without changing the systems.
 - Placeholder art is made at boot with `Graphics.generateTexture()` (coloured circles and squares per entity type), so no image files are needed.
+- Visual polish (docs/VISUAL_PLAN.md, 2026-12-10) stays procedural and lives in `src/scenes` only. `scenes/fx/Particles.ts`: one pooled emitter per kind (spark, puff, debris, ember); `burst(kind, x, y, count, tint)` emits `count × intensity`, where intensity is 1, or 0.5 with `settings.reduceEffects`, read on every burst. `scenes/fx/cosmeticRng.ts`: a seeded RNG for looks, never the run's RNG, so effects cannot shift a run. Soft shadows: one `tex:shadow` ellipse, pooled per enemy, pickup and prop at `Depth.shadows` (between ground and obstacles); obstacles cast an offset shape. Visual constants (colours, counts, offsets) stay in the scene files, not `public/data`. Test hooks: `run.state().particlesEmitted`, `meta.setSettings(patch)`.
 
 ### Collision matrix (Arcade Physics)
 
