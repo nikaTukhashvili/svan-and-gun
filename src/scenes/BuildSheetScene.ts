@@ -24,11 +24,13 @@ export interface EquipmentView {
 export interface BuildSheetData {
   /** Items worn, one line each with their stats (GDD: Gear). */
   gear: SheetLine[];
-  /** Tinker picks. */
-  tinker: SheetLine[];
+  /** Fission orbs picked up, one line each with what went up. */
+  fission: SheetLine[];
   /** Support perks (magazine work). */
   support: SheetLine[];
   stats: SheetLine[];
+  /** Damage breakdown by source, biggest first ("38%  Burn"). */
+  damage: SheetLine[];
   equipment: EquipmentView[];
   gun: { name: string; build: RunBuild; layout: BarrelLayout; strength: number[] };
   close: () => void;
@@ -64,14 +66,16 @@ export class BuildSheetScene extends Phaser.Scene {
     this.drawEquipment(230, 100);
 
     this.title(450, 90, 'STATS (base → now)');
-    this.column(450, 118, this.sheet.stats, '', 10);
+    const statsEnd = this.column(450, 118, this.sheet.stats, '', 10);
+    this.title(450, statsEnd + 12, 'DAMAGE');
+    this.column(450, statsEnd + 36, this.sheet.damage, 'No damage yet.', 6, 13, 320);
 
     this.title(800, 90, 'GEAR');
     const gearEnd = this.column(800, 114, this.sheet.gear, 'Nothing yet: open chests.', 4, 13, 450);
-    this.title(800, gearEnd + 12, 'TINKER');
-    const tinkerEnd = this.column(800, gearEnd + 36, this.sheet.tinker, 'None yet.', 4, 13, 450);
-    this.title(800, tinkerEnd + 12, 'MAGAZINE WORK');
-    this.column(800, tinkerEnd + 36, this.sheet.support, 'None yet.', 4, 13, 450);
+    this.title(800, gearEnd + 12, 'FISSION');
+    const fissionEnd = this.column(800, gearEnd + 36, this.sheet.fission, 'No orbs yet.', 4, 13, 450);
+    this.title(800, fissionEnd + 12, 'MAGAZINE WORK');
+    this.column(800, fissionEnd + 36, this.sheet.support, 'None yet.', 4, 13, 450);
 
     this.drawGun();
 
@@ -141,22 +145,12 @@ export class BuildSheetScene extends Phaser.Scene {
     const muzzleW = 80;
     const gap = 6;
     const partGap = 18;
-    const chainGap = 26;
     const muzzleRowW = m * muzzleW + Math.max(0, m - 1) * gap;
     const boxW = Math.min(
       110,
-      Math.floor(
-        (GAME_WIDTH -
-          80 -
-          coreW -
-          2 * partGap -
-          muzzleRowW -
-          (n - 1) * gap -
-          (layout.chains - 1) * chainGap) /
-          n,
-      ),
+      Math.floor((GAME_WIDTH - 80 - coreW - 2 * partGap - muzzleRowW - (n - 1) * gap) / n),
     );
-    const rowW = n * boxW + (n - 1) * gap + (layout.chains - 1) * chainGap;
+    const rowW = n * boxW + (n - 1) * gap;
     let x = (GAME_WIDTH - (coreW + partGap + rowW + partGap + muzzleRowW)) / 2;
     const y = GUN_Y;
 
@@ -177,7 +171,7 @@ export class BuildSheetScene extends Phaser.Scene {
         .setAlign('center');
     };
 
-    box(x + coreW / 2, coreW, 0x1a1d23, 1, 0x5b6270, `CORE\nTier ${roman(build.coreTier)}`);
+    box(x + coreW / 2, coreW, 0x1a1d23, 1, 0x5b6270, `CORE\n${name}`);
     x += coreW + partGap;
 
     this.text(x, y - GUN_H / 2 - 18, 'BARREL', 11, UiColors.textDim, 'bold');
@@ -186,9 +180,9 @@ export class BuildSheetScene extends Phaser.Scene {
       if (slot) {
         const def = modDef(gd, slot.id);
         const c = modColor(gd, slot.id);
-        box(cx, boxW, c, 0.28, c, def.family === 'fitting' ? def.name : `${def.name}\n${roman(slot.tier)}`);
+        box(cx, boxW, c, 0.28, c, `${def.name}\n${roman(slot.tier)}`);
         const k = strength[i] ?? 1;
-        if (def.family !== 'fitting' && Math.abs(k - 1) > 1e-6)
+        if (Math.abs(k - 1) > 1e-6)
           this.text(
             cx,
             y + GUN_H / 2 + 10,
@@ -201,7 +195,6 @@ export class BuildSheetScene extends Phaser.Scene {
       const tag = barrelSlotTag(layout, i);
       if (tag) this.text(cx, y - GUN_H / 2 - 8, tag, 10, UiColors.accent, 'bold').setOrigin(0.5);
       x += boxW + gap;
-      if ((i + 1) % layout.slotsPerChain === 0 && i + 1 < layout.slots) x += chainGap - gap;
     });
     x += partGap - gap;
 

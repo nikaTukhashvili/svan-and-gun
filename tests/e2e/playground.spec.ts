@@ -63,6 +63,20 @@ test('shooting the dummy fills the meter; the dummy never dies; reset clears it'
   expect(plain.stats.total).toBeGreaterThan(0);
   await page.screenshot({ path: test.info().outputPath('training-ground.png') });
 
+  // The first module is Ember Shot: its burn keeps ticking after the last hit. Wait until the meter
+  // stops moving, or a late tick lands between the reset and the read.
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = (await dps(page)).total;
+        const settled = now === last;
+        last = now;
+        return settled;
+      },
+      { intervals: [700], timeout: 8_000 },
+    )
+    .toBe(true);
   await page.getByTestId('playground-reset-meters').click();
   expect((await dps(page)).total).toBe(0);
   await page.getByTestId('playground-reset-build').click();
@@ -79,10 +93,8 @@ test('switching the gun in the panel restarts the Training Ground with that gun'
   await expect(page.getByTestId('playground-panel')).toHaveCount(1);
 });
 
-test('B opens the workbench: drag modules onto the barrel, upgrade, move, remove, close', async ({
-  page,
-}) => {
-  test.setTimeout(60_000); // about a dozen drags, each waiting for the merge animation
+test('B opens the workbench: drag modules onto the barrel, upgrade, remove, close', async ({ page }) => {
+  test.setTimeout(60_000); // about ten drags, each waiting for the upgrade animation
   const errors = trackErrors(page);
   await openFromMenu(page);
   await page.keyboard.press('b');
@@ -101,21 +113,18 @@ test('B opens the workbench: drag modules onto the barrel, upgrade, move, remove
   const barrel = () =>
     page.evaluate(() => window.__svan!.run!.build().barrel.map((s) => (s ? `${s.id}:${s.tier}` : null)));
   const EMBER: [number, number] = [400, 133]; // first chip of the element row
-  const CHOKE: [number, number] = [640 - (7 * 150 + 6 * 10) / 2 + 75 + 2 * 160, 133 + 4 * 58]; // muzzle row, 3rd
+  const CHOKE: [number, number] = [640 - (6 * 150 + 5 * 10) / 2 + 75 + 1 * 160, 133 + 3 * 58]; // muzzle row (4th: element, hybrid, grey, muzzle), 2nd
   const slots = (await page.evaluate(() => window.__svan!.levelUpSlots()))!;
   const slot = (i: number): [number, number] => [slots.barrel[i]!, slots.y];
   const muzzleSlot = (i: number): [number, number] => [slots.muzzle[i]!, slots.y];
   const muzzle = () => page.evaluate(() => window.__svan!.run!.build().muzzle);
 
   await drag(EMBER, slot(0));
-  await drag(EMBER, slot(1)); // side by side: two separate Ember Shots
-  expect((await barrel()).slice(0, 2)).toEqual(['ember_shot:1', 'ember_shot:1']);
-  await drag(EMBER, slot(0)); // onto the first one: it upgrades
-  await drag(slot(1), slot(3)); // move the second one away
-  expect((await barrel()).slice(0, 4)).toEqual(['ember_shot:2', null, null, 'ember_shot:1']);
+  await drag(EMBER, slot(3)); // the barrel is a set: a second Ember Shot upgrades the first
+  expect((await barrel()).slice(0, 4)).toEqual(['ember_shot:2', null, null, null]);
   await page.screenshot({ path: test.info().outputPath('workbench.png') });
-  await drag(slot(3), [640, 300]); // dragged off the barrel: removed
-  expect((await barrel())[3]).toBeNull();
+  await drag(slot(0), [640, 300]); // dragged off the barrel: removed
+  expect((await barrel())[0]).toBeNull();
 
   // Muzzle: fit, then the same piece again upgrades it; dragged off, it is removed.
   await drag(CHOKE, muzzleSlot(0));

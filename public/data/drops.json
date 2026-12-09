@@ -11,6 +11,22 @@
   "silver": { "killChance": 0.05, "perPickup": 1, "elite": 10, "boss": 50 },
   "kubdari": { "killChance": 0.01, "heal": 30 },
   "huntingHorn": { "killChance": 0.004 },
+  "fission": {
+    "firstSec": 50,
+    "minGapSec": 55,
+    "maxGapSec": 80,
+    "killChance": 0.02,
+    "untilSec": 320,
+    "eliteDrop": true,
+    "upgrades": [
+      { "count": 1, "weight": 35 },
+      { "count": 2, "weight": 30 },
+      { "count": 3, "weight": 20 },
+      { "count": 4, "weight": 10 },
+      { "count": 5, "weight": 5 }
+    ],
+    "emptyScrap": 25
+  },
   "crate": {
     "hp": 20,
     "contents": { "kubdari": 0.5, "scrap": 0.35, "silver": 0.15 },

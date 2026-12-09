@@ -22,14 +22,18 @@ export const SFX_NAMES = [
   'zap',
   'freeze',
   'burst',
+  'ignite',
+  'spread',
   'explosion',
   'throw',
+  'dash',
   'enemyShot',
   'pickup',
   'silver',
   'heal',
   'horn',
   'chest',
+  'fission',
   'levelUp',
   'elite',
   'bossSpawn',
@@ -60,6 +64,8 @@ const MIN_GAP: Partial<Record<SfxName, number>> = {
   zap: 70,
   freeze: 60,
   burst: 80,
+  ignite: 70,
+  spread: 90,
   enemyShot: 70,
   click: 40,
 };
@@ -74,6 +80,8 @@ const VARY = new Set<SfxName>([
   'zap',
   'freeze',
   'burst',
+  'ignite',
+  'spread',
   'pickup',
   'enemyShot',
 ]);
@@ -156,12 +164,29 @@ export class Sfx {
         this.noise(0.28, 0.22, 1400);
         this.tone(130, 55, 0.22, 'sine', 0.12);
         break;
+      case 'ignite':
+        // A fiery whoomph: a rising roar of noise over a low thump.
+        this.noise(0.32, 0.3, 1800, 'bandpass');
+        this.tone(90, 240, 0.12, 'sawtooth', 0.08);
+        this.tone(160, 50, 0.26, 'sine', 0.16);
+        break;
+      case 'spread':
+        // A wet, bubbling pop: two quick falling blips.
+        this.tone(520, 180, 0.08, 'sine', 0.09);
+        this.tone(380, 120, 0.1, 'triangle', 0.06, 0.06);
+        this.noise(0.12, 0.06, 900, 'bandpass');
+        break;
       case 'explosion':
         this.noise(0.4, 0.4, 600);
         this.tone(90, 30, 0.35, 'sine', 0.25);
         break;
       case 'throw':
         this.noise(0.16, 0.1, 2200, 'bandpass');
+        break;
+      case 'dash':
+        // A short whoosh: band-passed noise with a falling tone under it.
+        this.noise(0.18, 0.14, 1600, 'bandpass');
+        this.tone(420, 160, 0.14, 'sine', 0.05);
         break;
       case 'enemyShot':
         this.tone(760, 320, 0.07, 'triangle', 0.035);
@@ -185,6 +210,12 @@ export class Sfx {
         break;
       case 'chest':
         [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, f, 0.1, 'triangle', 0.06, i * 0.06));
+        break;
+      case 'fission':
+        // A rising shimmer: two detuned sweeps and a sparkle on top.
+        this.tone(440, 1760, 0.35, 'sine', 0.07);
+        this.tone(554, 2217, 0.35, 'triangle', 0.04, 0.03);
+        [1760, 2093, 2637].forEach((f, i) => this.tone(f, f, 0.08, 'sine', 0.04, 0.25 + i * 0.05));
         break;
 
       // ---------- run events ----------

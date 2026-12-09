@@ -23,7 +23,7 @@ export interface PlaygroundController {
   gunId(): string;
   build(): Readonly<RunBuild>;
   layout(): BarrelLayout;
-  /** Fittings and per-slot strength. */
+  /** Per-slot strength. */
   pipeline(): Pipeline;
   support(): Readonly<SupportLevels>;
   /** Items worn, one per paper-doll position. */
@@ -34,7 +34,6 @@ export interface PlaygroundController {
   swap(a: number, b: number, fuse: boolean): void;
   /** Put a muzzle piece (or nothing) in a muzzle slot. */
   setMuzzle(index: number, slot: MuzzleSlot | null): void;
-  setCoreTier(tier: number): void;
   /** Put an item (theme or legendary id) at a level in a paper-doll position; null empties it. */
   setItem(slot: number, id: string | null, level: number): void;
   setSupport(id: string, level: number): void;
@@ -42,6 +41,8 @@ export interface PlaygroundController {
   resetPerks(): void;
   resetMeters(): void;
   respawnDummies(): void;
+  /** A Fission orb lands next to the Svan. */
+  dropFission(): void;
   /** The real level-up screen in Workbench mode: drag and drop every module. */
   openWorkbench(): void;
   /** Sound test: play one sound effect. */
@@ -56,9 +57,6 @@ export interface PlaygroundController {
   /** All targets together. */
   readout(): DpsStats;
 }
-
-/** Tiers offered in the dropdown (tiers have no cap; this is only how far the panel goes). */
-const PANEL_MAX_TIER = 12;
 
 const STYLE_ID = 'svan-playground-style';
 const CSS = `
@@ -200,7 +198,7 @@ export class PlaygroundPanel {
     );
 
     // Muzzle: piece + level per slot, then the stacked total
-    const levels = Array.from({ length: PANEL_MAX_TIER }, (_, i) => String(i + 1));
+    const levels = Array.from({ length: d.config.slots.maxLevel }, (_, i) => String(i + 1));
     const pieces: [string, string][] = [
       ['', '— empty —'],
       ...d.muzzles.pieces.map((m): [string, string] => [m.id, m.name]),
@@ -227,15 +225,6 @@ export class PlaygroundPanel {
       el('div', { class: 'good' }, total.up.join(', ')),
       el('div', { class: 'bad' }, total.down.join(', ')),
     );
-
-    // Core Tier
-    const tiers = Array.from({ length: d.config.slots.maxCoreTier }, (_, i) => String(i + 1));
-    const tierSel = this.select(
-      tiers.map((t) => [t, `Core Tier ${t}`]),
-      String(build.coreTier),
-      (v) => this.ctl.setCoreTier(Number(v)),
-    );
-    sections.push(el('div', { class: 'row' }, tierSel));
 
     // Items: one row per paper-doll position (theme or legendary, level)
     const itemRows: Node[] = [];
@@ -291,6 +280,7 @@ export class PlaygroundPanel {
         this.button('Reset meters', () => this.ctl.resetMeters(), 'playground-reset-meters'),
         this.button('Respawn dummies', () => this.ctl.respawnDummies()),
         this.button('Clear enemies', () => this.ctl.clearEnemies()),
+        this.button('Drop Fission orb', () => this.ctl.dropFission(), 'playground-drop-fission'),
       ),
     );
 
@@ -349,7 +339,7 @@ export class PlaygroundPanel {
     const d = this.ctl.data;
     const layout = this.ctl.layout();
     const pipeline = this.ctl.pipeline();
-    const tiers = Array.from({ length: PANEL_MAX_TIER }, (_, i) => String(i + 1));
+    const tiers = Array.from({ length: d.config.slots.maxLevel }, (_, i) => String(i + 1));
     const groups: [string, string][] = [['', '— empty —']];
     for (const m of d.barrelMods) groups.push([m.id, `${m.name}  (${m.family})`]);
     const out: Node[] = [];
@@ -371,7 +361,7 @@ export class PlaygroundPanel {
         String(slot?.tier ?? 1),
         (v) => slot && this.ctl.setSlot(i, { id: slot.id, tier: Number(v) }, false),
       );
-      tierSel.disabled = !slot || def?.family === 'fitting';
+      tierSel.disabled = !slot;
 
       const up = this.button('↑', () => this.ctl.swap(i, i - 1, this.fuse));
       up.disabled = i === 0;
@@ -380,7 +370,7 @@ export class PlaygroundPanel {
 
       const row = el('div', { class: 'row' }, modSel, tierSel, up, down);
       const k = pipeline.strength[i] ?? 1;
-      if (slot && def?.family !== 'fitting' && Math.abs(k - 1) > 1e-6)
+      if (slot && Math.abs(k - 1) > 1e-6)
         row.append(
           el('span', { class: k > 1 ? 'good' : 'bad', title: 'strength' }, `×${Math.round(k * 100) / 100}`),
         );

@@ -2,7 +2,7 @@
  * M5: gun select, market buffs (applied next run, saved), run results saved, settings saved.
  */
 import { expect, test } from '@playwright/test';
-import { clickGame, GAME_WIDTH, runState, startRun, trackErrors, waitForBoot } from './helpers';
+import { clickGame, GAME_WIDTH, gamePoint, runState, startRun, trackErrors, waitForBoot } from './helpers';
 
 const meta = (page: import('@playwright/test').Page) => page.evaluate(() => window.__svan!.meta!.state());
 
@@ -51,6 +51,41 @@ test('a finished run saves its high score and silver', async ({ page }) => {
   expect(m.highScores).toHaveLength(1);
   expect(m.highScores[0]).toMatchObject({ gun: 'long_gun', result: 'defeat' });
   expect(m.silver).toBeGreaterThanOrEqual(1);
+});
+
+test('the build sheet and results screen show where the damage came from', async ({ page }) => {
+  const errors = trackErrors(page);
+  await startRun(page, 'long_gun');
+  await page.evaluate(() => {
+    const run = window.__svan!.run!;
+    run.setGodMode(true);
+    run.spawnEnemies('devi_brute', 12, { radius: 3 }); // a ring: one stands to the right
+  });
+  const aim = await gamePoint(page, 1100, 360);
+  await page.mouse.move(aim.x, aim.y);
+  await page.mouse.down();
+  await page.waitForFunction(() => window.__svan!.run!.damage().length > 0, null, { timeout: 5_000 });
+  await page.mouse.up();
+  const damage = await page.evaluate(() => window.__svan!.run!.damage());
+  expect(damage[0]).toMatchObject({ source: 'gun' });
+  expect(damage.reduce((sum, d) => sum + d.share, 0)).toBeCloseTo(1);
+
+  await page.keyboard.press('c');
+  await page.waitForFunction(() => window.__svan!.activeScenes().includes('buildSheet'));
+  await page.screenshot({ path: test.info().outputPath('build-sheet-damage.png') });
+  await page.keyboard.press('c');
+  await page.waitForFunction(() => !window.__svan!.activeScenes().includes('buildSheet'));
+
+  await page.evaluate(() => {
+    window.__svan!.run!.setGodMode(false);
+    window.__svan!.run!.damagePlayer(1000);
+  });
+  await page.waitForFunction(() => window.__svan!.activeScenes().includes('results'), null, {
+    timeout: 4_000,
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: test.info().outputPath('results-damage.png') });
+  expect(errors).toEqual([]);
 });
 
 test('settings are saved', async ({ page }) => {

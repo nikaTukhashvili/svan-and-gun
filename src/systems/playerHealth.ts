@@ -24,6 +24,8 @@ export class PlayerHealth {
   revivesLeft: number;
   /** Debug/test only: ignore all hits (stress test, ?debug=1). */
   godMode = false;
+  /** Dashing: hits are ignored, with no blink (the scene sets it every frame). */
+  evading = false;
 
   constructor(
     stats: PlayerStats,
@@ -61,7 +63,7 @@ export class PlayerHealth {
    * `ignoreDefence` is for explosions.
    */
   takeHit(raw: number, ignoreDefence = false): number {
-    if (this.dead || this.invulnerable || this.godMode || raw <= 0) return 0;
+    if (this.dead || this.invulnerable || this.evading || this.godMode || raw <= 0) return 0;
     const amount = applyDefence(raw, ignoreDefence ? 0 : this.defence, this.opts.minDamage);
     this.hp = Math.max(0, this.hp - amount);
     this.invulnerableLeft = this.opts.invulnerableSec;

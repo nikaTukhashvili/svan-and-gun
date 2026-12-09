@@ -45,9 +45,8 @@ export type MuzzlesDef = z.infer<typeof MuzzlesSchema>;
 export type MuzzlePieceDef = z.infer<typeof MuzzlePieceSchema>;
 export type MuzzleStats = z.infer<typeof MuzzleStatsSchema>;
 export type ModFamily = z.infer<typeof ModFamilySchema>;
-/** Barrel modules that have tiered numbers (everything but fittings). */
-export type TieredModDef = Exclude<BarrelModDef, { family: 'fitting' }>;
-export type FittingDef = Extract<BarrelModDef, { family: 'fitting' }>;
+/** Every barrel module has tiered numbers. */
+export type TieredModDef = BarrelModDef;
 export type BarrelModId = BarrelModDef['id'];
 export type SupportPerkId = SupportPerkDef['id'];
 export type Element = z.infer<typeof ElementSchema>;

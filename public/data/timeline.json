@@ -58,6 +58,13 @@
       "touchPrompt": "Tap RELOAD to reload (it also reloads when empty)",
       "durationSec": 6
     },
+    {
+      "at": 22,
+      "type": "tutorial",
+      "prompt": "SPACE to dash: you pass through enemies and shots unharmed",
+      "touchPrompt": "Tap DASH to dash: you pass through enemies and shots unharmed",
+      "durationSec": 6
+    },
     { "at": 120, "type": "elite", "enemy": "ali", "trait": "fast" },
     { "at": 210, "type": "swarmRing", "enemy": "kaji", "count": 30, "radius": 13 },
     { "at": 240, "type": "elite", "enemy": "ochopintre", "trait": "deathBurst" },

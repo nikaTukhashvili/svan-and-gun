@@ -17,6 +17,8 @@ export interface InputState {
   pause: boolean;
   /** Build sheet pressed this frame (edge). */
   buildSheet: boolean;
+  /** Dash pressed this frame (edge). */
+  dash: boolean;
 }
 
 export interface InputSource {

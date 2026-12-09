@@ -79,32 +79,19 @@ function world(build: RunBuild) {
 }
 
 describe('onFire mods', () => {
-  it('Twin Shot fires 2 bullets at 65% damage, spread around the aim', () => {
-    const shots = [shot({ damage: 60 })];
-    applyOnFire(buildPipeline(data, buildWith(['twin_shot'])), shots);
-    expect(shots).toHaveLength(2);
-    expect(shots.map((s) => s.damage)).toEqual([39, 39]);
-    expect(shots[0]!.angle).toBeLessThan(0);
-    expect(shots[1]!.angle).toBeGreaterThan(0);
-  });
-
-  it('Twin Shot doubles every Double Barrel pellet', () => {
-    const shots = Array.from({ length: 6 }, () => shot());
-    applyOnFire(buildPipeline(data, buildWith(['twin_shot'])), shots);
-    expect(shots).toHaveLength(12);
-  });
-
-  it('Long Rifling, Piercing Bore and Heavy Slug change the numbers', () => {
+  it('Piercing Bore adds pierce and leaves the rest alone (shot shape is the muzzle’s job)', () => {
     const shots = [shot({ speed: 100, range: 100, damage: 10, pierce: 1, knockback: 1 })];
-    applyOnFire(buildPipeline(data, buildWith(['long_rifling', 'piercing_bore', 'heavy_slug'])), shots);
-    expect(shots[0]).toMatchObject({ speed: 150, range: 130, pierce: 2, damage: 14, knockback: 1.5 });
+    applyOnFire(buildPipeline(data, buildWith(['piercing_bore', 'ricochet', 'split_shot'])), shots);
+    expect(shots).toHaveLength(1);
+    expect(shots[0]).toMatchObject({ speed: 100, range: 100, pierce: 2, damage: 10, knockback: 1 });
   });
 
-  it('Heavy Slug slows the fire rate by 15%', () => {
-    const p = buildPipeline(data, buildWith(['heavy_slug']));
+  it('a barrel module never changes the fire rate', () => {
+    const p = buildPipeline(data, buildWith(['piercing_bore', 'ricochet', 'split_shot']));
     const gun = getById(data.guns, 'scrap_smg', 'gun');
     const stats = computeStats(baseStats(data.config, data.cards), emptyBonuses(), emptyBonuses());
-    expect(computeWeaponStats(gun, stats, 1, p.weaponMods).shotsPerSecond).toBeCloseTo(8.5);
+    const plain = computeWeaponStats(gun, stats, buildPipeline(data, buildWith([])).weaponMods);
+    expect(computeWeaponStats(gun, stats, p.weaponMods).shotsPerSecond).toBeCloseTo(plain.shotsPerSecond);
   });
 });
 
@@ -123,6 +110,39 @@ describe('no slot order; the loop guard (GDD: Barrel fusion)', () => {
       expect(b.vy).toBeGreaterThan(0); // bounced towards the second brute
       expect(w.bullets.bullets.filter((x) => x.active && x.generation === 1).length).toBeGreaterThan(0);
     }
+  });
+
+  it('every hit is tagged with its source: gun, shard and ricochet (damage breakdown)', () => {
+    const w = world(buildWith(['split_shot', 'ricochet']));
+    const sources = new Set<string>();
+    w.bus.on('enemy:damaged', ({ source }) => sources.add(source));
+    w.enemies.spawn('devi_brute', 400, 500, { minutes: 0 });
+    w.enemies.spawn('devi_brute', 400, 640, { minutes: 0 });
+    w.settle();
+    w.bullets.spawn(shot(), 300, 500);
+    w.step(40);
+    expect([...sources]).toEqual(expect.arrayContaining(['gun', 'ricochet']));
+    // A child bullet (generation 1) is a Split Shot shard.
+    sources.clear();
+    const e = w.enemies.spawn('kaji', 700, 300, { minutes: 0 })!;
+    w.settle();
+    const shard = w.bullets.spawn(shot(), 600, 300, 1)!;
+    w.enemies.hitSegment(shard, 600, 300, 720, 300, 4, w.resolver);
+    expect(e.hp).toBeLessThan(e.maxHp);
+    expect([...sources]).toEqual(['shard']);
+  });
+
+  it('statuses and chains are tagged too: burn, poison and lightning', () => {
+    const w = world(buildWith(['ember_shot', 'venom_shot', 'thunder_spark']));
+    const sources = new Set<string>();
+    w.bus.on('enemy:damaged', ({ source }) => sources.add(source));
+    w.enemies.spawn('devi_brute', 400, 500, { minutes: 0 });
+    w.enemies.spawn('devi_brute', 430, 540, { minutes: 0 });
+    w.settle();
+    w.bullets.spawn(shot(), 300, 500);
+    w.step(15);
+    w.status.update(data.config.combat.statusTickSec);
+    expect([...sources]).toEqual(expect.arrayContaining(['gun', 'lightning', 'burn', 'poison']));
   });
 
   it('a shard never bounces and never splits again', () => {
@@ -149,46 +169,25 @@ describe('no slot order; the loop guard (GDD: Barrel fusion)', () => {
   });
 });
 
-describe('tiers, fittings and twists', () => {
+describe('tiers and twists', () => {
   it('a module uses its tier numbers: Piercing Bore 3 pierces 3 more', () => {
     const shots = [shot({ pierce: 0 })];
     applyOnFire(buildPipeline(data, buildWith(['piercing_bore:3'])), shots);
     expect(shots[0]!.pierce).toBe(3);
   });
 
-  it('Booster ▶ makes its right neighbour 40% stronger and nothing else', () => {
-    const p = buildPipeline(data, buildWith(['heavy_slug', 'booster_right', 'heavy_slug']));
-    expect(p.strength.slice(0, 3)).toEqual([1, 1, 1.4]);
-    expect(p.fittings).toEqual([{ slot: 1, id: 'booster_right', left: null, right: 2 }]);
-  });
-
-  it('Overcharger: left ×2, right ×0.5; a fitting next to empty slots or fittings does nothing', () => {
-    const p = buildPipeline(
-      data,
-      buildWith(['ember_shot', 'overcharger', 'venom_shot', null, 'brace', 'siphon']),
-    );
-    expect(p.strength[0]).toBeCloseTo(2);
-    expect(p.strength[2]).toBeCloseTo(0.5);
-    expect(p.fittings.find((f) => f.id === 'brace')).toMatchObject({ left: null, right: null });
-    expect(p.fittings.find((f) => f.id === 'siphon')).toMatchObject({ left: null, right: null });
-  });
-
-  it('fittings do not reach across the Double Barrel gap', () => {
-    const gun = getById(data.guns, 'double_barrel', 'gun');
-    const b = createBuild(gun.barrel.slots);
-    b.barrel[3] = { id: 'booster_right', tier: 1 }; // last slot of the left half
-    b.barrel[4] = { id: 'ember_shot', tier: 1 }; // first slot of the right half
-    const p = buildPipeline(data, b, gun);
-    expect(p.strength[4]).toBe(1);
+  it('neighbours do not change a module: every slot works at full strength', () => {
+    const p = buildPipeline(data, buildWith(['ricochet', 'ember_shot', null, 'venom_shot', 'split_shot']));
+    expect(p.strength.slice(0, 5)).toEqual([1, 1, 1, 1, 1]);
+    expect(p.barrel.every((s) => s.k === 1)).toBe(true);
   });
 
   it('the Long Gun has no barrel twist any more: its last slot is a normal slot', () => {
     const gun = getById(data.guns, 'long_gun', 'gun');
     const b = createBuild(gun.barrel.slots);
     const last = gun.barrel.slots - 1;
-    b.barrel[last - 1] = { id: 'booster_right', tier: 1 };
-    b.barrel[last] = { id: 'heavy_slug', tier: 1 };
-    expect(buildPipeline(data, b, gun).strength[last]).toBeCloseTo(1.4);
+    b.barrel[last] = { id: 'piercing_bore', tier: 1 };
+    expect(buildPipeline(data, b, gun).strength[last]).toBe(1);
   });
 });
 
@@ -242,9 +241,76 @@ describe('elements and the pellet rule', () => {
     for (let i = 0; i < 6; i++) w.bullets.spawn(shot({ volleyId: 1, damage: 1 }), 300, 498 + i);
     w.step(20);
     expect(e.burnStacks).toBe(1);
-    for (let v = 2; v <= 8; v++) w.bullets.spawn(shot({ volleyId: v, damage: 1 }), 300, 500);
+    for (let v = 2; v <= 4; v++) w.bullets.spawn(shot({ volleyId: v, damage: 1 }), 300, 500);
     w.step(20);
-    expect(e.burnStacks).toBe(5); // capped at 5 at tier 1
+    expect(e.burnStacks).toBe(4);
+    w.bullets.spawn(shot({ volleyId: 5, damage: 1 }), 300, 500);
+    w.step(20);
+    expect(e.burnStacks).toBe(0); // the 5th stack (the cap at tier 1) ignited and reset them
+  });
+
+  it('Ember ignites at max stacks: an area burst (target included) tagged ignite, then stacks reset', () => {
+    const w = world(createBuild());
+    const e = w.enemies.spawn('devi_brute', 400, 500, { minutes: 0 })!;
+    const near = w.enemies.spawn('devi_brute', 440, 500, { minutes: 0 })!;
+    const far = w.enemies.spawn('devi_brute', 900, 500, { minutes: 0 })!;
+    w.settle();
+    const sources: string[] = [];
+    w.bus.on('enemy:damaged', ({ source }) => sources.push(source));
+    const ignite = { damage: 24, radius: u(2.5) };
+    for (let i = 0; i < 4; i++) expect(w.status.applyBurn(e, 3, 3, 5, ignite)).toBe(false);
+    expect(w.status.applyBurn(e, 3, 3, 5, ignite)).toBe(true);
+    expect(e.burnStacks).toBe(0);
+    expect(e.hp).toBeCloseTo(e.maxHp - 24);
+    expect(near.hp).toBeCloseTo(near.maxHp - 24);
+    expect(far.hp).toBe(far.maxHp);
+    expect(sources).toEqual(['ignite', 'ignite']);
+    expect(w.status.blasts.map((b) => b.kind)).toEqual(['ignite']);
+  });
+
+  it('a burn without Ember (a hybrid) never ignites; Ember on top of it does', () => {
+    const w = world(createBuild());
+    const e = w.enemies.spawn('devi_brute', 400, 500, { minutes: 0 })!;
+    w.settle();
+    for (let i = 0; i < 9; i++) w.status.applyBurn(e, 7, 3, 7);
+    expect(e.burnStacks).toBe(7);
+    expect(w.status.applyBurn(e, 3, 3, 5, { damage: 10, radius: u(2) })).toBe(true); // merged cap 7 reached
+    expect(e.burnStacks).toBe(0);
+  });
+
+  it('Venom weakens: a poisoned enemy takes +vuln from hits and other statuses, not from the poison', () => {
+    const w = world(createBuild());
+    const e = w.enemies.spawn('devi_brute', 400, 500, { minutes: 0 })!;
+    w.settle();
+    w.status.applyPoison(e, 4, 6, 0, 0, true, 1, 0.5);
+    const hp = e.hp;
+    w.enemies.damage(e, 10, true, false, false, 'gun');
+    expect(e.hp).toBeCloseTo(hp - 15);
+    w.enemies.damage(e, 10, true, true, false, 'burn');
+    expect(e.hp).toBeCloseTo(hp - 30);
+    w.enemies.damage(e, 2, true, true, false, 'poison');
+    expect(e.hp).toBeCloseTo(hp - 32);
+  });
+
+  it('spread poison keeps the weakening, and the jump is recorded for the effects layer', () => {
+    const w = world(createBuild());
+    const a = w.enemies.spawn('kaji', 400, 500, { minutes: 0 })!;
+    const b = w.enemies.spawn('kaji', 440, 500, { minutes: 0 })!;
+    w.settle();
+    w.status.applyPoison(a, 6, 6, 2, u(3), true, 1, 0.2);
+    w.enemies.kill(a);
+    expect(b.poisonVuln).toBeCloseTo(0.2);
+    expect(w.status.spreads).toHaveLength(1);
+    expect(w.status.blasts.map((x) => x.kind)).toEqual(['spread']);
+  });
+
+  it('Venom Shot from the barrel poisons with its weakening', () => {
+    const w = world(buildWith(['venom_shot']));
+    const e = w.enemies.spawn('devi_brute', 400, 500, { minutes: 0 })!;
+    w.settle();
+    w.bullets.spawn(shot({ damage: 1 }), 300, 500);
+    w.step(20);
+    expect(e.poisonVuln).toBeCloseTo(0.15);
   });
 
   it('burn ticks for stacks x 3 dps, ignoring defence, every 0.5 s', () => {
@@ -289,18 +355,14 @@ describe('support perks (were magazine mods)', () => {
 
   it('Extended Mag and Quick Hands change magazine size and reload time', () => {
     const p = supportPipeline({ extended_mag: 1, quick_hands: 1 });
-    const w = computeWeaponStats(gun, stats, 1, p.weaponMods);
+    const w = computeWeaponStats(gun, stats, p.weaponMods);
     expect(w.magSize).toBe(8); // 5 x 1.5 = 7.5, rounded
     expect(w.reloadSec).toBeCloseTo(1.4);
   });
 
   it('Last Round makes the last bullet deal x3', () => {
     const p = supportPipeline({ last_round: 1 });
-    const weapon = new WeaponSystem(
-      computeWeaponStats(gun, stats, 1, p.weaponMods),
-      new RNG(1),
-      new EventBus(),
-    );
+    const weapon = new WeaponSystem(computeWeaponStats(gun, stats, p.weaponMods), new RNG(1), new EventBus());
     const out: ShotSpec[] = [];
     for (let i = 0; i < 60 * 6; i++) weapon.update(DT, { fire: true, reload: false, aimAngle: 0 }, out);
     expect(out.map((s) => s.damage)).toEqual([60, 60, 60, 60, 180]);
@@ -314,7 +376,7 @@ describe('support perks (were magazine mods)', () => {
   });
 
   it('Scavenger rounds go back into the magazine, never above its size', () => {
-    const weapon = new WeaponSystem(computeWeaponStats(gun, stats, 1), new RNG(1), new EventBus());
+    const weapon = new WeaponSystem(computeWeaponStats(gun, stats), new RNG(1), new EventBus());
     weapon.addRound();
     expect(weapon.ammo).toBe(5);
     const out: ShotSpec[] = [];

@@ -4,17 +4,21 @@
     "family": "element",
     "element": "fire",
     "name": "Ember Shot",
-    "description": "Each hit adds a burn stack: {dps} damage per second for {durationSec} s. Up to {maxStacks} stacks.",
+    "description": "Each hit adds a burn stack: {dps} damage per second per stack for {durationSec} s. At {maxStacks} stacks the burn ignites: {igniteDamage} damage to every enemy within {igniteRadius} units, then the stacks reset.",
     "color": "#e0533d",
     "base": {
       "dps": 3,
       "durationSec": 3,
-      "maxStacks": 5
+      "maxStacks": 5,
+      "igniteDamage": 24,
+      "igniteRadius": 2.5
     },
     "perTier": {
-      "dps": 0,
+      "dps": 0.75,
       "durationSec": 0,
-      "maxStacks": 2
+      "maxStacks": 0,
+      "igniteDamage": 8,
+      "igniteRadius": 0.25
     }
   },
   {
@@ -22,19 +26,21 @@
     "family": "element",
     "element": "poison",
     "name": "Venom Shot",
-    "description": "Poisons for {dps} damage per second for {durationSec} s. On death the poison spreads to {spreadTargets} enemies within {spreadRadius} units.",
+    "description": "Poisons for {dps} damage per second for {durationSec} s. Poisoned enemies take +{vulnPct}% damage from everything else. On death the poison spreads to {spreadTargets} enemies within {spreadRadius} units.",
     "color": "#5fc46a",
     "base": {
-      "dps": 8,
+      "dps": 6,
       "durationSec": 6,
       "spreadTargets": 2,
-      "spreadRadius": 3
+      "spreadRadius": 3,
+      "vulnPct": 15
     },
     "perTier": {
-      "dps": 0,
+      "dps": 1.5,
       "durationSec": 0,
       "spreadTargets": 1,
-      "spreadRadius": 0
+      "spreadRadius": 0.25,
+      "vulnPct": 5
     }
   },
   {
@@ -85,12 +91,12 @@
     "description": "Each hit chains to {chains} more enemies within {radius} units, and every enemy it reaches burns for {burnDps} damage per second for {burnSec} s.",
     "color": "#ff8a3d",
     "base": {
-      "chains": 2,
+      "chains": 4,
       "radius": 4,
-      "damageFactor": 0.6,
-      "burnDps": 4,
+      "damageFactor": 0.7,
+      "burnDps": 7,
       "burnSec": 3,
-      "maxStacks": 5
+      "maxStacks": 7
     },
     "perTier": {
       "chains": 1,
@@ -109,13 +115,13 @@
     "description": "Hits burn for {burnDps} and poison for {poisonDps} damage per second. An enemy that dies burning and poisoned bursts for {blastDamage} damage in {blastRadius} units.",
     "color": "#c98a2e",
     "base": {
-      "burnDps": 4,
+      "burnDps": 7,
       "burnSec": 3,
-      "maxStacks": 5,
-      "poisonDps": 9,
+      "maxStacks": 7,
+      "poisonDps": 15,
       "poisonSec": 6,
-      "blastDamage": 20,
-      "blastRadius": 2.5
+      "blastDamage": 36,
+      "blastRadius": 3
     },
     "perTier": {
       "burnDps": 1.5,
@@ -135,10 +141,10 @@
     "description": "Each hit chains to {chains} more enemies within {radius} units and poisons every enemy it reaches for {poisonDps} damage per second for {poisonSec} s.",
     "color": "#3fbfa0",
     "base": {
-      "chains": 2,
+      "chains": 4,
       "radius": 4,
-      "damageFactor": 0.6,
-      "poisonDps": 9,
+      "damageFactor": 0.7,
+      "poisonDps": 15,
       "poisonSec": 6
     },
     "perTier": {
@@ -157,16 +163,16 @@
     "description": "Hits burn for {burnDps} damage per second and chill (−{slowPct}% speed per stack). An enemy that freezes bursts in steam for {blastDamage} damage in {blastRadius} units.",
     "color": "#e8c4b8",
     "base": {
-      "burnDps": 4,
+      "burnDps": 7,
       "burnSec": 3,
-      "maxStacks": 5,
-      "slowPct": 10,
-      "chillSec": 2,
+      "maxStacks": 7,
+      "slowPct": 14,
+      "chillSec": 2.4,
       "chillStacks": 4,
-      "freezeSec": 0.8,
-      "shatterPct": 20,
-      "blastDamage": 25,
-      "blastRadius": 2.5
+      "freezeSec": 1.1,
+      "shatterPct": 30,
+      "blastDamage": 45,
+      "blastRadius": 3
     },
     "perTier": {
       "burnDps": 1.5,
@@ -189,14 +195,14 @@
     "description": "Hits poison for {poisonDps} damage per second and chill (−{slowPct}% speed per stack). Poison deals ×{chilledPoisonMult} damage to chilled or frozen enemies.",
     "color": "#9a8cff",
     "base": {
-      "poisonDps": 9,
+      "poisonDps": 15,
       "poisonSec": 6,
-      "slowPct": 10,
-      "chillSec": 2,
+      "slowPct": 14,
+      "chillSec": 2.5,
       "chillStacks": 5,
-      "freezeSec": 1,
-      "shatterPct": 20,
-      "chilledPoisonMult": 2
+      "freezeSec": 1.4,
+      "shatterPct": 30,
+      "chilledPoisonMult": 2.5
     },
     "perTier": {
       "poisonDps": 3,
@@ -217,14 +223,14 @@
     "description": "Each hit chains to {chains} more enemies within {radius} units and chills every enemy it reaches (−{slowPct}% speed per stack; {chillStacks} stacks freeze).",
     "color": "#b8ecff",
     "base": {
-      "chains": 2,
+      "chains": 4,
       "radius": 4,
-      "damageFactor": 0.6,
-      "slowPct": 10,
-      "chillSec": 2,
+      "damageFactor": 0.7,
+      "slowPct": 14,
+      "chillSec": 2.4,
       "chillStacks": 4,
-      "freezeSec": 0.8,
-      "shatterPct": 20
+      "freezeSec": 1.1,
+      "shatterPct": 30
     },
     "perTier": {
       "chains": 1,
@@ -235,23 +241,6 @@
       "chillStacks": 0,
       "freezeSec": 0.15,
       "shatterPct": 5
-    }
-  },
-  {
-    "id": "twin_shot",
-    "family": "grey",
-    "name": "Twin Shot",
-    "description": "Fires {bullets} bullets instead of 1.",
-    "color": "#a7adb7",
-    "base": {
-      "bullets": 2,
-      "damageFactor": 0.65,
-      "spreadDeg": 8
-    },
-    "perTier": {
-      "bullets": 0.5,
-      "damageFactor": 0.05,
-      "spreadDeg": 2
     }
   },
   {
@@ -272,21 +261,6 @@
     }
   },
   {
-    "id": "long_rifling",
-    "family": "grey",
-    "name": "Long Rifling",
-    "description": "Bullet speed and range up.",
-    "color": "#a7adb7",
-    "base": {
-      "speedBonus": 0.5,
-      "rangeBonus": 0.3
-    },
-    "perTier": {
-      "speedBonus": 0.2,
-      "rangeBonus": 0
-    }
-  },
-  {
     "id": "piercing_bore",
     "family": "grey",
     "name": "Piercing Bore",
@@ -297,23 +271,6 @@
     },
     "perTier": {
       "pierce": 1
-    }
-  },
-  {
-    "id": "heavy_slug",
-    "family": "grey",
-    "name": "Heavy Slug",
-    "description": "Bigger damage and knockback, slower fire rate.",
-    "color": "#a7adb7",
-    "base": {
-      "damageBonus": 0.4,
-      "fireRatePenalty": 0.15,
-      "knockbackBonus": 0.5
-    },
-    "perTier": {
-      "damageBonus": 0.15,
-      "fireRatePenalty": 0,
-      "knockbackBonus": 0
     }
   },
   {
@@ -334,50 +291,5 @@
       "arcDeg": 10,
       "range": 0
     }
-  },
-  {
-    "id": "booster_right",
-    "family": "fitting",
-    "name": "Booster ▶",
-    "description": "The module to the right works {right} stronger.",
-    "color": "#6aa8ff",
-    "left": 0,
-    "right": 0.4
-  },
-  {
-    "id": "booster_left",
-    "family": "fitting",
-    "name": "◀ Booster",
-    "description": "The module to the left works {left} stronger.",
-    "color": "#6aa8ff",
-    "left": 0.4,
-    "right": 0
-  },
-  {
-    "id": "brace",
-    "family": "fitting",
-    "name": "◀ Brace ▶",
-    "description": "Both neighbours work {left} stronger.",
-    "color": "#6aa8ff",
-    "left": 0.2,
-    "right": 0.2
-  },
-  {
-    "id": "overcharger",
-    "family": "fitting",
-    "name": "Overcharger",
-    "description": "Left neighbour {left} stronger, right neighbour {right} weaker.",
-    "color": "#c98bff",
-    "left": 1,
-    "right": -0.5
-  },
-  {
-    "id": "siphon",
-    "family": "fitting",
-    "name": "Siphon",
-    "description": "Right neighbour {right} stronger, left neighbour {left} weaker.",
-    "color": "#c98bff",
-    "left": -0.4,
-    "right": 0.8
   }
 ]

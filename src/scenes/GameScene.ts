@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, SceneKeys, UiColors } from '../config';
 import { EventBus } from '../core/eventBus';
-import type { GameEvents, RunResult } from '../core/events';
+import type { DamageSource, GameEvents, RunResult } from '../core/events';
 import { formatTime, toUnits, u } from '../core/math';
 import { RNG } from '../core/rng';
 import { getById } from '../data/registry';
@@ -14,19 +14,17 @@ import {
   applyCard,
   buildForGun,
   drawCards,
+  openPaths,
   setSlot,
   startingSupport,
-  swapSlots,
-  allOpen,
-  openSlots,
-  slotUnlockLevels,
   type Card,
 } from '../systems/build';
 import { BulletSystem, REDIRECTED, type Bullet } from '../systems/bullets';
 import { Destructibles, type Destructible } from '../systems/destructibles';
-import { applyOnFire, buildPipeline, HitResolver, layoutOf, type Pipeline } from '../systems/modPipeline';
-import { previewMutate, previewPlace } from '../systems/fusion';
-import { moveMuzzle, previewMuzzle } from '../systems/muzzle';
+import { applyOnFire, buildPipeline, HitResolver, type Pipeline } from '../systems/modPipeline';
+import { maxLevel, modDef, previewPlace } from '../systems/fusion';
+import { applyFission, FissionDropTimer, type FissionUpgrade } from '../systems/fission';
+import { previewMuzzle } from '../systems/muzzle';
 import { PickupSystem, rollCrateDrop, rollEnemyDrops, type Drop, type Pickup } from '../systems/pickups';
 import { Progression } from '../systems/progression';
 import { StatusEffectSystem } from '../systems/status';
@@ -56,6 +54,9 @@ import {
   PIERCE_ALL,
   type ActivePassives,
 } from '../systems/passives';
+import { DamageLog } from '../systems/damageLog';
+import { Dash } from '../systems/dash';
+import { damageLines } from '../ui/damageText';
 import { PlayerHealth } from '../systems/playerHealth';
 import { createRunState, type RunState } from '../systems/runState';
 import { SlowEffect } from '../systems/slow';
@@ -73,7 +74,7 @@ import { PickupView } from './game/PickupView';
 import { Playground } from './game/Playground';
 import { ProjectileView } from './game/ProjectileView';
 import type { HudModel } from './HudScene';
-import { MUTATION_CHIP, type LevelUpController } from './LevelUpScene';
+import type { LevelUpController } from './LevelUpScene';
 import type { PauseController } from './PauseScene';
 import type { BuildSheetData, SheetLine } from './BuildSheetScene';
 import type { ChestController } from './ChestScene';
@@ -84,8 +85,9 @@ import { bindMusicKeys, startMusic } from './audio/Music';
 import { SFX_NAMES, sfxFor, type Sfx, type SfxName } from './audio/Sfx';
 import { DamageNumbers } from './game/DamageNumbers';
 import { metaBonuses } from '../systems/market';
-import { modName, muzzleLabel, roman, slotLabel } from '../ui/cardText';
+import { muzzleLabel, roman, slotLabel } from '../ui/cardText';
 import { itemSummary, rarityCss, rarityName } from '../ui/itemText';
+import { FISSION_CSS, fissionBanner, fissionLine } from '../ui/fissionText';
 import { Controls } from './input/Controls';
 
 export interface GameSceneData {
@@ -104,7 +106,7 @@ export interface PlaygroundOptions {
 
 const BULLET_RADIUS = 4;
 
-/** A tier-1 module card for a module id (Training Ground "place like a card"). */
+/** A level-1 module card for a module id (Training Ground "place like a card"). */
 function moduleCard(d: GameData, modId: string): Card {
   const def = d.barrelMods.find((m) => m.id === modId)!;
   return { type: 'module', modId, family: def.family, upgrades: false };
@@ -136,6 +138,9 @@ export class GameScene extends Phaser.Scene {
   private readonly cursorAt = { x: 0, y: 0 };
   private weapon!: WeaponSystem;
   private health!: PlayerHealth;
+  private dash!: Dash;
+  /** Damage per source this run (results screen, build sheet). */
+  private damageLog = new DamageLog();
   private slow!: SlowEffect;
   private bullets!: BulletSystem;
   private enemies!: EnemySystem;
@@ -164,6 +169,7 @@ export class GameScene extends Phaser.Scene {
   private chestOpen = false;
   private chestChoices: ChestChoice[] = [];
   private supplyChests!: SupplyChestTimer;
+  private fissionDrops!: FissionDropTimer;
   /** Gear: what the items add up to, and the legendary passives worn (refreshed with the stats). */
   private gear: ItemBonuses = { stats: emptyBonuses(), elements: {} };
   private passiveDefs: ActivePassives = {};
@@ -217,6 +223,7 @@ export class GameScene extends Phaser.Scene {
     this.levelPath = null;
     this.cardsPicked = 0;
     this.itemsTaken = 0;
+    this.damageLog = new DamageLog();
     this.grenades = [];
     this.rubbleBodies = new Map();
     this.summons.length = 0;
@@ -248,6 +255,7 @@ export class GameScene extends Phaser.Scene {
         : metaBonuses(getSave(this).state, d.buffs);
     this.passives = new PassiveRuntime(() => this.passiveDefs);
     this.supplyChests = new SupplyChestTimer(d.items.supplyChest);
+    this.fissionDrops = new FissionDropTimer(d.drops.fission);
     this.stats = computeStats(baseStats(d.config, d.cards), this.meta, this.runBonuses());
 
     this.arena = buildArena(this, map);
@@ -262,11 +270,7 @@ export class GameScene extends Phaser.Scene {
 
     const settings = getSave(this).state.settings;
     this.controls = new Controls(this, d.config.touch, settings);
-    this.weapon = new WeaponSystem(
-      computeWeaponStats(this.gun, this.stats, this.run.build.coreTier),
-      this.rng,
-      this.bus,
-    );
+    this.weapon = new WeaponSystem(computeWeaponStats(this.gun, this.stats), this.rng, this.bus);
     this.health = new PlayerHealth(
       this.stats,
       {
@@ -277,6 +281,11 @@ export class GameScene extends Phaser.Scene {
       },
       this.bus,
     );
+    this.dash = new Dash({
+      distance: u(d.config.dash.distance),
+      durationSec: d.config.dash.durationSec,
+      cooldownSec: d.config.dash.cooldownSec,
+    });
     this.slow = new SlowEffect();
     this.bullets = new BulletSystem(d.config.caps.maxBullets, BULLET_RADIUS);
     this.enemies = new EnemySystem({
@@ -327,12 +336,14 @@ export class GameScene extends Phaser.Scene {
     this.bus.on('weapon:fired', () => this.sfx.play(heavy ? 'shootHeavy' : 'shoot'));
     this.bus.on('weapon:reload', () => this.sfx.play('reload'));
     this.bus.on('weapon:reloaded', () => this.sfx.play('reloaded'));
-    this.bus.on('enemy:damaged', ({ x, y, amount, crit, byStatus }) => {
-      this.numbers.spawn(x, y, amount, crit, byStatus);
+    this.bus.on('enemy:damaged', ({ x, y, amount, crit, byStatus, source }) => {
+      this.damageLog.add(source, amount);
+      this.numbers.spawn(x, y, amount, crit, byStatus, source);
       if (!byStatus) this.sfx.play(crit ? 'crit' : 'hit');
     });
     this.bus.on('enemy:killed', () => this.sfx.play('kill'));
     this.bus.on('player:damaged', () => this.sfx.play('hurt'));
+    this.bus.on('player:dashed', () => this.sfx.play('dash'));
     this.bus.on('player:levelUp', () => this.sfx.play('levelUp'));
     const pickupSound = {
       scrap: 'pickup',
@@ -340,6 +351,7 @@ export class GameScene extends Phaser.Scene {
       kubdari: 'heal',
       horn: 'horn',
       chest: 'chest',
+      fission: 'fission',
     } as const;
     this.bus.on('pickup:collected', ({ kind }) =>
       this.sfx.play(pickupSound[kind as keyof typeof pickupSound] ?? 'pickup'),
@@ -363,7 +375,12 @@ export class GameScene extends Phaser.Scene {
       }
       if (elite) this.run.eliteKills++;
       if (this.passives.onKill()) this.refreshStats();
-      if (!this.pgOptions) this.dropAt(rollEnemyDrops(d.drops, this.rng, type, elite), x, y);
+      if (!this.pgOptions) {
+        const drops = rollEnemyDrops(d.drops, this.rng, type, elite);
+        if (this.fissionDrops.onKill(this.run.timeSec, elite, this.rng))
+          drops.push({ kind: 'fission', value: 1 });
+        this.dropAt(drops, x, y);
+      }
       const scavenge = this.pipeline.support.scavengerChance;
       if (scavenge > 0 && this.rng.chance(scavenge)) this.weapon.addRound();
     });
@@ -419,7 +436,15 @@ export class GameScene extends Phaser.Scene {
     // Player (and the legendary passives that watch him)
     if (this.passives.update(dt, input.moveX !== 0 || input.moveY !== 0)) this.refreshStats();
     this.slow.update(dt);
-    this.player.move(input.moveX, input.moveY, u(this.stats.moveSpeed) * this.slow.multiplier);
+    this.dash.update(dt);
+    if (input.dash && this.dash.tryStart(input.moveX, input.moveY, input.aimAngle))
+      this.bus.emit('player:dashed', { dirX: this.dash.dirX, dirY: this.dash.dirY });
+    this.health.evading = this.dash.active && d.config.dash.invulnerable;
+    if (this.dash.active) {
+      // A dash ignores the Rokapi slow: it is the way out of one.
+      this.player.move(this.dash.dirX, this.dash.dirY, this.dash.speed);
+      this.player.leaveAfterimage();
+    } else this.player.move(input.moveX, input.moveY, u(this.stats.moveSpeed) * this.slow.multiplier);
     this.player.aim(input.aimAngle);
     this.player.setSlowed(this.slow.multiplier < 1);
 
@@ -499,10 +524,12 @@ export class GameScene extends Phaser.Scene {
     // Statuses, explosions, pickups
     this.status.update(dt);
     for (const bl of this.status.blasts) {
-      this.effects.flash(bl.x, bl.y, bl.radius, bl.color, 0.25);
+      if (bl.kind === 'ignite') this.effects.ignite(bl.x, bl.y, bl.radius, bl.color);
+      else this.effects.flash(bl.x, bl.y, bl.radius, bl.color, bl.kind === 'spread' ? 0.4 : 0.25);
       this.sfx.play(bl.kind);
     }
     this.status.blasts.length = 0;
+    this.effects.poisonSpread(this.status.spreads);
     this.resolver.update(dt);
     this.updateGrenades(dt);
     if (this.resolver.arcs.length > 0) this.sfx.play('zap');
@@ -520,16 +547,22 @@ export class GameScene extends Phaser.Scene {
     // Draw
     this.pickupView.sync(time);
     this.enemyView.sync(time);
-    this.bulletView.sync();
+    this.bulletView.sync(this.elementColors());
     this.projectileView.sync(time);
     const atk = d.boss.attacks;
-    this.effects.draw(dt, time, this.enemies.bursts, {
-      rings: this.boss.rings,
-      boulders: this.boss.boulders,
-      ringThickness: u(atk.slam.ringThickness),
-      impactRadius: u(atk.boulder.impactRadius),
-      telegraphSec: atk.boulder.telegraphSec,
-    });
+    this.effects.draw(
+      dt,
+      time,
+      this.enemies.bursts,
+      {
+        rings: this.boss.rings,
+        boulders: this.boss.boulders,
+        ringThickness: u(atk.slam.ringThickness),
+        impactRadius: u(atk.boulder.impactRadius),
+        telegraphSec: atk.boulder.telegraphSec,
+      },
+      this.enemies.enemies,
+    );
     this.player.setBlinking(this.health.invulnerable, time);
     this.cursor.draw(this.weapon, this.cursorPoint());
     this.numbers.update(dt);
@@ -542,6 +575,20 @@ export class GameScene extends Phaser.Scene {
       else if (this.chestQueue.length > 0) this.openChest();
     }
   }
+
+  /** The barrel's element and hybrid colors (bullets take them), cached per pipeline. */
+  private elementColors(): readonly number[] {
+    if (this.elementColorsFor !== this.pipeline) {
+      this.elementColorsFor = this.pipeline;
+      this.elementColorsCache = this.pipeline.barrel
+        .map((m) => modDef(this.gd, m.id))
+        .filter((def) => def.family !== 'grey')
+        .map((def) => parseInt(def.color.slice(1), 16));
+    }
+    return this.elementColorsCache;
+  }
+  private elementColorsFor: Pipeline | null = null;
+  private elementColorsCache: readonly number[] = [];
 
   // ---------- hits, drops and upgrades (M3) ----------
 
@@ -567,14 +614,22 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const pb = this.gd.drops.powderBarrel;
-    this.explode(item.x, item.y, u(pb.radius), pb.damage, 0xff8a3d);
+    this.explode(item.x, item.y, u(pb.radius), pb.damage, 0xff8a3d, 'powder');
   }
 
   /** Area damage to enemies (explosions ignore defence) and to props; powder barrels chain. */
-  private explode(x: number, y: number, radius: number, damage: number, color: number): void {
+  private explode(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    color: number,
+    source: DamageSource,
+  ): void {
     this.effects.flash(x, y, radius, color, 0.3);
     this.sfx.play('explosion');
-    for (const e of this.enemies.inRadius(x, y, radius, [])) this.enemies.damage(e, damage, true);
+    for (const e of this.enemies.inRadius(x, y, radius, []))
+      this.enemies.damage(e, damage, true, false, false, source);
     for (const item of this.destructibles.inRadius(x, y, radius)) this.damageProp(item, damage);
   }
 
@@ -606,8 +661,22 @@ export class GameScene extends Phaser.Scene {
       case 'chest':
         this.chestQueue.push(chestKindOf(p.value));
         break;
+      case 'fission':
+        this.onFission();
+        break;
     }
     this.bus.emit('pickup:collected', { kind: p.kind, value: p.value });
+  }
+
+  /** A Fission orb: random +1 upgrades to what the Svan owns, applied on the spot (GDD: Fission). */
+  private onFission(): FissionUpgrade[] {
+    const ups = applyFission(this.gd, this.run, this.rng);
+    if (ups.length === 0) this.progression.add(this.gd.drops.fission.emptyScrap * this.stats.scrapGain);
+    else this.run.fissions.push(ups);
+    this.refreshStats();
+    this.showMessage(fissionBanner(this.gd, ups), 3.5);
+    this.bus.emit('fission:applied', { upgrades: ups.length });
+    return ups;
   }
 
   /** Support perks with events: Shock Reload on any reload, Grenade Mag when the magazine ran empty. */
@@ -643,7 +712,7 @@ export class GameScene extends Phaser.Scene {
       g.timeLeft -= dt;
       if (g.timeLeft > 0) continue;
       this.grenades.splice(i, 1);
-      this.explode(g.x, g.y, g.radius, g.damage, 0xffc23d);
+      this.explode(g.x, g.y, g.radius, g.damage, 0xffc23d, 'grenade');
     }
   }
 
@@ -654,9 +723,7 @@ export class GameScene extends Phaser.Scene {
     this.passiveDefs = activePassives(d, this.run.equipment);
     this.stats = computeStats(baseStats(d.config, d.cards), this.meta, this.runBonuses());
     this.pipeline = this.makePipeline();
-    this.weapon.setStats(
-      computeWeaponStats(this.gun, this.stats, this.run.build.coreTier, this.pipeline.weaponMods),
-    );
+    this.weapon.setStats(computeWeaponStats(this.gun, this.stats, this.pipeline.weaponMods));
     this.health.setStats(this.stats);
   }
 
@@ -675,6 +742,22 @@ export class GameScene extends Phaser.Scene {
       elements: this.gear.elements,
       fireTiers: fireTierBonus(this.passiveDefs),
     });
+  }
+
+  /** Training Ground and tests: a Fission orb lands next to the Svan, inside the pickup radius. */
+  private dropFissionNearPlayer(): void {
+    const field = this.arena.field;
+    const margin = u(1);
+    for (let tries = 0; tries < 20; tries++) {
+      const a = this.rng.range(0, Math.PI * 2);
+      const x = this.player.x + Math.cos(a) * u(1.5);
+      const y = this.player.y + Math.sin(a) * u(1.5);
+      if (x < margin || y < margin || x > field.width - margin || y > field.height - margin) continue;
+      if (field.blocked(x, y, margin)) continue;
+      this.pickups.spawn('fission', 1, x, y);
+      return;
+    }
+    this.pickups.spawn('fission', 1, this.player.x, this.player.y);
   }
 
   /** A level-up or chest screen is open (the run is paused for a choice). */
@@ -736,6 +819,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private openLevelUp(): void {
+    // Everything is maxed (rare): no path has a card to offer, so the level-up passes silently.
+    if (!this.forcedHand && openPaths(this.gd, this.run.build, this.run.support).length === 0) {
+      while (this.progression.pending > 0) this.progression.consume();
+      return;
+    }
     this.levelUpOpen = true;
     this.startChoice();
     this.scene.pause();
@@ -760,16 +848,7 @@ export class GameScene extends Phaser.Scene {
   /** Cards from the chosen path. */
   private drawHand(): Card[] {
     const path = this.levelPath === 'forced' ? null : this.levelPath;
-    return drawCards(
-      this.gd,
-      this.run.build,
-      this.progression.level,
-      this.rng,
-      this.run.support,
-      undefined,
-      path,
-      this.gun,
-    );
+    return drawCards(this.gd, this.run.build, this.rng, this.run.support, undefined, path);
   }
 
   private levelUpController(): LevelUpController {
@@ -779,20 +858,15 @@ export class GameScene extends Phaser.Scene {
       title: () => `Level ${this.progression.level - this.progression.pending + 1}`,
       queuedAfter: () => queued() - 1,
       build: () => this.run.build,
-      unlocked: () => this.openSlots(),
       pipeline: () => this.pipeline,
       gun: () => this.gun,
       support: () => this.run.support,
-      unlockLevel: (i) => slotUnlockLevels(d, this.layout())[i] ?? 1,
-      previewPlace: (slot, modId) =>
-        previewPlace(d, this.run.build, this.layout(), slot, { id: modId, tier: 1 }, this.openSlots()).events,
-      previewMutate: (slot, side) => previewMutate(d, this.run.build, this.layout(), slot, side),
-      previewMuzzle: (slot, id) => previewMuzzle(this.run.build.muzzle, slot, id),
-      moveMuzzle: (a, b) => {
-        moveMuzzle(this.run.build.muzzle, a, b);
-        this.refreshStats();
+      previewPlace: (slot, modId) => previewPlace(d, this.run.build, slot, { id: modId, tier: 1 }).events,
+      previewMuzzle: (slot, id) => previewMuzzle(this.run.build.muzzle, slot, id, maxLevel(d)),
+      paths: () => {
+        const open = openPaths(d, this.run.build, this.run.support);
+        return d.cards.paths.filter((p) => open.includes(p.id));
       },
-      paths: () => d.cards.paths,
       path: () => this.levelPath,
       choosePath: (id) => {
         this.levelPath = id;
@@ -804,29 +878,22 @@ export class GameScene extends Phaser.Scene {
         this.run.rerollsUsed++;
         this.hand = this.drawHand();
       },
-      pick: (card, slot, side) => {
-        const events = applyCard(d, this.gun, this.run, card, slot, this.openSlots(), side);
+      pick: (card, slot) => {
+        const events = applyCard(d, this.run, card, slot);
         this.cardsPicked++;
-        if (card.type === 'randomUpgrade') {
-          this.run.picks.push({ kind: 'tinker', upgrades: card.upgrades });
-        }
-        if (card.type === 'module' && slot !== undefined) {
-          const result = this.run.build.barrel[slot];
+        const ev = events[0];
+        if (card.type === 'module' && ev && ev.kind !== 'mutate') {
+          const result = this.run.build.barrel[ev.at];
           this.bus.emit('mod:applied', {
             modId: result?.id ?? card.modId,
-            slot,
+            slot: ev.at,
             tier: result?.tier ?? 1,
-            fused: events.some((e) => e.kind === 'upgrade'),
+            fused: ev.kind === 'upgrade',
           });
         }
         if (this.progression.pending > 0) this.progression.consume();
         this.refreshStats();
         if (queued() > 0) this.startChoice();
-        return events;
-      },
-      move: (a, b) => {
-        const events = swapSlots(this.run.build, a, b);
-        this.refreshStats();
         return events;
       },
       hasMore: () => queued() > 0,
@@ -862,10 +929,9 @@ export class GameScene extends Phaser.Scene {
         'Barrel  ' +
         this.run.build.barrel.map((sl) => (sl ? slotLabel(this.gd, sl) : '—')).join('  |  ') +
         '      Muzzle  ' +
-        this.run.build.muzzle.map((m) => (m ? muzzleLabel(this.gd, m) : '—')).join('  |  ') +
-        '      Core Tier ' +
-        this.run.build.coreTier,
+        this.run.build.muzzle.map((m) => (m ? muzzleLabel(this.gd, m) : '—')).join('  |  '),
       passives: this.passiveStatus(),
+      dashReadiness: this.dash.readiness,
     };
   }
 
@@ -1035,9 +1101,9 @@ export class GameScene extends Phaser.Scene {
 
   private buildSheetData(): BuildSheetData {
     const d = this.gd;
-    const tinker: SheetLine[] = this.run.picks.map((p) => ({
-      text: `Gunsmith's Whim: ${p.upgrades.map((u) => modName(d, u.modId) + ' +1').join(', ')}`,
-      color: '#5bc0be',
+    const fission: SheetLine[] = this.run.fissions.map((ups) => ({
+      text: ups.map((u) => fissionLine(d, u)).join(', '),
+      color: FISSION_CSS,
     }));
     const gear: SheetLine[] = this.run.equipment.flatMap((item) =>
       item ? [{ text: itemSummary(d, item), color: rarityCss(rarityOf(d, item)) }] : [],
@@ -1061,7 +1127,6 @@ export class GameScene extends Phaser.Scene {
       row('Damage', pct(base.damage), pct(now.damage), '%', 0),
       row('Fire rate', pct(base.fireRate), pct(now.fireRate), '%', 0),
       row('Reload speed', pct(base.reloadSpeed), pct(now.reloadSpeed), '%', 0),
-      row('Bullet speed', pct(base.bulletSpeed), pct(now.bulletSpeed), '%', 0),
       row('Pickup radius', base.pickupRadius, now.pickupRadius, ' u'),
       row('HP regen', base.hpRegen, now.hpRegen, '/s'),
       row('Scrap gain', pct(base.scrapGain), pct(now.scrapGain), '%', 0),
@@ -1071,11 +1136,16 @@ export class GameScene extends Phaser.Scene {
       .filter((p) => (this.run.support[p.id] ?? 0) > 0)
       .map((p) => ({ text: `${p.name}  ${roman(this.run.support[p.id]!)} / ${roman(p.levels.length)}` }));
 
+    const damage: SheetLine[] = damageLines(this.damageLog.breakdown(), this.gun.name).map((text) => ({
+      text,
+    }));
+
     return {
       gear,
-      tinker,
+      fission,
       support,
       stats,
+      damage,
       equipment: this.run.equipment.map((item, i) => ({
         slot: slotName(d, i),
         item: item
@@ -1111,6 +1181,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.ended = true;
     this.run.result = result;
+    this.dash.stop();
     this.player.stop();
     this.player.setBlinking(false, 0);
     if (result === 'defeat') {
@@ -1141,6 +1212,7 @@ export class GameScene extends Phaser.Scene {
       gunId: this.gun.id,
       level: this.progression.level,
       build: JSON.parse(JSON.stringify(this.run.build)),
+      damage: this.damageLog.breakdown(),
     };
     this.time.delayedCall(delayMs, () => this.scene.start(SceneKeys.Results, data));
   }
@@ -1215,7 +1287,6 @@ export class GameScene extends Phaser.Scene {
   private openWorkbench(): void {
     if (this.modalOpen || this.pauseOpen || this.ended) return;
     const d = this.gd;
-    const all = () => allOpen(this.run.build.barrel.length);
     const changed = <T>(value: T): T => {
       this.refreshStats();
       this.pg?.panel?.render();
@@ -1225,8 +1296,6 @@ export class GameScene extends Phaser.Scene {
       title: () => 'Workbench',
       queuedAfter: () => 0,
       build: () => this.run.build,
-      unlocked: all,
-      unlockLevel: () => 1,
       pipeline: () => this.pipeline,
       gun: () => this.gun,
       support: () => this.run.support,
@@ -1236,20 +1305,16 @@ export class GameScene extends Phaser.Scene {
       cards: () => [],
       rerollsLeft: () => 0,
       reroll: () => {},
-      pick: (card, slot, side) => changed(applyCard(d, this.gun, this.run, card, slot, all(), side)),
-      move: (a, b) => changed(swapSlots(this.run.build, a, b)),
-      previewPlace: (slot, modId) =>
-        previewPlace(d, this.run.build, this.layout(), slot, { id: modId, tier: 1 }, all()).events,
-      previewMutate: (slot, side) => previewMutate(d, this.run.build, this.layout(), slot, side),
-      previewMuzzle: (slot, id) => previewMuzzle(this.run.build.muzzle, slot, id),
-      moveMuzzle: (a, b) => changed(moveMuzzle(this.run.build.muzzle, a, b)),
+      pick: (card, slot) => changed(applyCard(d, this.run, card, slot)),
+      previewPlace: (slot, modId) => previewPlace(d, this.run.build, slot, { id: modId, tier: 1 }).events,
+      previewMuzzle: (slot, id) => previewMuzzle(this.run.build.muzzle, slot, id, maxLevel(d)),
       hasMore: () => true,
       close: () => {
         this.levelUpOpen = false;
         if (panelWasOpen) this.pg?.panel?.toggle();
         this.scene.resume();
       },
-      palette: () => [...d.barrelMods.map((m) => m.id), MUTATION_CHIP, ...d.muzzles.pieces.map((m) => m.id)],
+      palette: () => [...d.barrelMods.map((m) => m.id), ...d.muzzles.pieces.map((m) => m.id)],
       remove: (slot) => {
         this.run.build.barrel[slot] = null;
         changed(null);
@@ -1297,14 +1362,6 @@ export class GameScene extends Phaser.Scene {
     this.run.equipment[slot] = id ? createItem(this.gd, id, level, this.rng) : null;
   }
 
-  private openSlots(): boolean[] {
-    return openSlots(this.gd, this.layout(), this.progression.level);
-  }
-
-  private layout() {
-    return layoutOf(this.gun, this.run.build.barrel.length);
-  }
-
   private playgroundController(): PlaygroundController {
     const pg = () => this.pg!;
     /** Run a build change, then recompute the gun and redraw the panel. */
@@ -1324,13 +1381,14 @@ export class GameScene extends Phaser.Scene {
       setGun: (id) => this.restartPlayground(id),
       setSlot: (i, slot, fuse) =>
         change(() => {
-          if (fuse && slot) applyCard(this.gd, this.gun, this.run, moduleCard(this.gd, slot.id), i);
+          if (fuse && slot) applyCard(this.gd, this.run, moduleCard(this.gd, slot.id), i);
           else setSlot(this.run.build, i, slot);
         }),
       swap: (a, b, fuse) =>
         change(() => {
-          void fuse; // moving never merges
-          swapSlots(this.run.build, a, b);
+          void fuse; // moving never merges (and position changes nothing)
+          const barrel = this.run.build.barrel;
+          [barrel[a], barrel[b]] = [barrel[b] ?? null, barrel[a] ?? null];
         }),
       setMuzzle: (i, slot) =>
         change(() => {
@@ -1341,10 +1399,6 @@ export class GameScene extends Phaser.Scene {
           if (level > 0) this.run.support[id] = level;
           else delete this.run.support[id];
         }),
-      setCoreTier: (tier) =>
-        change(() => {
-          this.run.build.coreTier = tier;
-        }),
       setItem: (slot, id, level) => change(() => this.setItem(slot, id, level)),
       resetBuild: () =>
         change(() => {
@@ -1354,7 +1408,7 @@ export class GameScene extends Phaser.Scene {
         change(() => {
           this.run.equipment = createEquipment(this.gd);
           this.run.support = startingSupport(this.gun);
-          this.run.picks = [];
+          this.run.fissions = [];
           this.passives.reset();
         }),
       resetMeters: () => {
@@ -1362,6 +1416,7 @@ export class GameScene extends Phaser.Scene {
         pg().panel?.refreshReadout();
       },
       respawnDummies: () => pg().helper.respawn(),
+      dropFission: () => this.dropFissionNearPlayer(),
       openWorkbench: () => this.openWorkbench(),
       soundNames: SFX_NAMES,
       playSound: (name) => this.sfx.play(name as SfxName),
@@ -1399,6 +1454,8 @@ export class GameScene extends Phaser.Scene {
         hp: this.health.hp,
         maxHp: this.health.maxHp,
         invulnerable: this.health.invulnerable,
+        dashing: this.dash.active,
+        dashReady: this.dash.ready,
         slowed: this.slow.multiplier < 1,
         ammo: this.weapon.ammo,
         magSize: this.weapon.magSize,
@@ -1487,6 +1544,9 @@ export class GameScene extends Phaser.Scene {
         this.pickups.pickups
           .filter((p) => p.active)
           .map((p) => ({ kind: p.kind, value: p.value, x: toUnits(p.x), y: toUnits(p.y) })),
+      dropFission: () => this.dropFissionNearPlayer(),
+      fissions: () => JSON.parse(JSON.stringify(this.run.fissions)),
+      damage: () => this.damageLog.breakdown(),
     };
     const pg = this.pg;
     if (pg) {

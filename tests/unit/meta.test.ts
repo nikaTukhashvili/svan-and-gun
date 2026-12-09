@@ -69,6 +69,23 @@ describe('SaveSystem', () => {
     expect(JSON.parse(store.getItem(KEY)!)).toEqual(freshSave());
   });
 
+  it('a v1 save gets its silver back for the retired market buffs (bullet and reload speed)', () => {
+    const store = new MemoryStore();
+    const v1 = {
+      ...freshSave(),
+      version: 1,
+      silver: 7,
+      buffLevels: { max_hp: 2, bullet_speed: 2, reload_speed: 1 },
+    };
+    store.setItem(KEY, JSON.stringify(v1));
+    const s = new SaveSystem(store, KEY, BROKEN);
+    // Bullet speed: 60 + 90; reload speed: 80 (their v1 costs).
+    expect(s.load()).toMatchObject({ version: 2, silver: 7 + 60 + 90 + 80, buffLevels: { max_hp: 2 } });
+    expect(s.state.buffLevels).not.toHaveProperty('bullet_speed');
+    expect(s.state.buffLevels).not.toHaveProperty('reload_speed');
+    expect(s.notice).toBeNull();
+  });
+
   it('treats unreadable JSON as broken too', () => {
     const store = new MemoryStore();
     store.setItem(KEY, '{not json');

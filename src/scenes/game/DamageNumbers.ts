@@ -1,5 +1,15 @@
 import type Phaser from 'phaser';
+import type { DamageSource } from '../../core/events';
 import { Depth } from '../depth';
+
+/** Each element has its own number color, so you can read what is doing the damage. */
+const SOURCE_COLOR: Partial<Record<DamageSource, string>> = {
+  burn: '#ff9a4a',
+  ignite: '#ff5a1f',
+  poison: '#8fe05a',
+  lightning: '#ffe066',
+  burst: '#ffc46b',
+};
 
 const POOL = 48;
 const LIFE = 0.6;
@@ -12,7 +22,8 @@ interface Num {
 
 /**
  * Floating damage numbers (T35): a fixed pool of texts, reused oldest-first when full.
- * Crits are big and orange; status damage (burn, poison) is small and green.
+ * Crits are big and orange; status ticks are small and take their element's color (burn orange,
+ * poison green); an ignite is big and red-orange.
  */
 export class DamageNumbers {
   private readonly nums: Num[] = [];
@@ -36,7 +47,7 @@ export class DamageNumbers {
     }
   }
 
-  spawn(x: number, y: number, amount: number, crit: boolean, status: boolean): void {
+  spawn(x: number, y: number, amount: number, crit: boolean, status: boolean, source?: DamageSource): void {
     const n = this.nums[this.next]!;
     this.next = (this.next + 1) % POOL;
     n.life = LIFE;
@@ -45,8 +56,8 @@ export class DamageNumbers {
     n.text
       .setText(String(Math.max(1, Math.round(amount))))
       .setPosition(x, y - 10)
-      .setFontSize(crit ? 22 : status ? 12 : 15)
-      .setColor(crit ? '#ff7a45' : status ? '#9fe07a' : '#ffffff')
+      .setFontSize(crit || source === 'ignite' ? 22 : status ? 12 : 15)
+      .setColor(crit ? '#ff7a45' : ((source && SOURCE_COLOR[source]) ?? (status ? '#9fe07a' : '#ffffff')))
       .setAlpha(1)
       .setVisible(true);
   }

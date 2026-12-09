@@ -20,6 +20,8 @@ export interface HudModel {
   slots: string;
   /** Legendary passives at work ("Tower Keeper: +30% damage"); empty when none. */
   passives: string;
+  /** Dash cooldown: 0 right after a dash, 1 when ready. */
+  dashReadiness: number;
 }
 
 const FONT = 'system-ui, sans-serif';
@@ -74,7 +76,13 @@ export class HudScene extends Phaser.Scene {
       })
       .setOrigin(0, 1);
     this.messageText = this.add
-      .text(GAME_WIDTH / 2, 150, '', { ...style(26), backgroundColor: '#00000099', padding: { x: 16, y: 8 } })
+      .text(GAME_WIDTH / 2, 150, '', {
+        ...style(26),
+        backgroundColor: '#00000099',
+        padding: { x: 16, y: 8 },
+        align: 'center',
+        wordWrap: { width: GAME_WIDTH - 240 },
+      })
       .setOrigin(0.5)
       .setVisible(false);
   }
@@ -95,6 +103,10 @@ export class HudScene extends Phaser.Scene {
       12,
     );
     g.lineStyle(1, 0xffffff, 0.3).strokeRect(16, 72, 240, 12);
+    // Dash cooldown: a thin bar under the HP bar, bright when the dash is ready.
+    const dashReady = m.dashReadiness >= 1;
+    g.fillStyle(0x000000, 0.5).fillRect(16, 86, 240, 4);
+    g.fillStyle(dashReady ? 0x9fd8ff : 0x4a6a80, 1).fillRect(16, 86, 240 * m.dashReadiness, 4);
 
     // Boss bar with phase markers across the top.
     if (m.boss) {

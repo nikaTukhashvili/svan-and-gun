@@ -4,9 +4,8 @@
  */
 import type { RunResult } from '../core/events';
 import { createBuild, type RunBuild, type SupportLevels } from './build';
+import type { FissionUpgrade } from './fission';
 import type { Equipment } from './items';
-
-export type RunPick = { kind: 'tinker'; upgrades: { slot: number; modId: string }[] };
 
 export interface RunState {
   readonly seed: number;
@@ -24,8 +23,8 @@ export interface RunState {
   /** Support perks taken (were magazine mods): id → level. */
   support: SupportLevels;
   rerollsUsed: number;
-  /** Tinker picks, in the order they were chosen (build sheet). */
-  picks: RunPick[];
+  /** Fission orbs picked up, each with what it upgraded, in order (build sheet). */
+  fissions: FissionUpgrade[][];
   result: RunResult | null;
 }
 
@@ -42,7 +41,7 @@ export function createRunState(gunId: string, seed: number): RunState {
     equipment: [],
     support: {},
     rerollsUsed: 0,
-    picks: [],
+    fissions: [],
     result: null,
   };
 }

@@ -23,8 +23,8 @@ export interface Bullet {
   volleyId: number;
   /** 0 = fired by the trigger; children (shards, ricochets) are 1, 2. */
   generation: number;
-  /** Barrel chain whose mods apply (Double Barrel has two). */
-  chain: number;
+  /** It has bounced off an enemy (Ricochet): its hits count as ricochet damage. */
+  bounced: boolean;
   /** Ricochet bounces left; -1 = ricochet has not triggered for this bullet yet. */
   bouncesLeft: number;
   /** Ids of enemies already hit, so a piercing bullet hits each once. */
@@ -71,7 +71,7 @@ export class BulletSystem {
         crit: false,
         volleyId: 0,
         generation: 0,
-        chain: 0,
+        bounced: false,
         bouncesLeft: -1,
         hitIds: new Set(),
       });
@@ -101,7 +101,7 @@ export class BulletSystem {
     b.crit = spec.crit;
     b.volleyId = spec.volleyId;
     b.generation = generation;
-    b.chain = spec.chain ?? 0;
+    b.bounced = false;
     b.bouncesLeft = -1;
     b.hitIds.clear();
     this.active++;

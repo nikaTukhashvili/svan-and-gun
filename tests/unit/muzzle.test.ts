@@ -15,7 +15,6 @@ import {
 } from '../../src/systems/build';
 import { buildPipeline } from '../../src/systems/modPipeline';
 import {
-  moveMuzzle,
   muzzleDef,
   muzzleStats,
   muzzleWeaponMods,
@@ -30,6 +29,7 @@ import { muzzleDescription } from '../../src/ui/cardText';
 import { loadGameData } from '../helpers/loadData';
 
 const data = loadGameData();
+const MAX = data.config.slots.maxLevel;
 const stats = computeStats(baseStats(data.config, data.cards), emptyBonuses(), emptyBonuses());
 const def = (id: string) => muzzleDef(data, id);
 const row = (...pieces: (MuzzleSlot | null)[]) => pieces;
@@ -38,11 +38,11 @@ const gunWith = (gunId: string, ...pieces: (MuzzleSlot | null)[]) => {
   const build = buildForGun(gun);
   pieces.forEach((p, i) => (build.muzzle[i] = p));
   const pipeline = buildPipeline(data, build, gun);
-  return { gun, build, pipeline, weapon: computeWeaponStats(gun, stats, 1, pipeline.weaponMods) };
+  return { gun, build, pipeline, weapon: computeWeaponStats(gun, stats, pipeline.weaponMods) };
 };
 
 describe('muzzle pieces', () => {
-  it('numbers grow by level: base + perLevel × (level − 1), bullets rounded, no cap', () => {
+  it('numbers grow by level: base + perLevel × (level − 1), bullets rounded (the formula has no cap)', () => {
     const flared = def('flared_muzzle');
     expect(muzzleStats(flared, 1)).toMatchObject({ bullets: 1, spreadDeg: 8, rangePct: -0.15 });
     expect(muzzleStats(flared, 3)).toMatchObject({ bullets: 3, spreadDeg: 16 });
@@ -60,25 +60,31 @@ describe('muzzle pieces', () => {
 
   it('a card on an empty slot fits it, on the same piece upgrades it, on another piece replaces it', () => {
     const m = row(null, null, null);
-    expect(placeMuzzle(m, 0, 'choke')).toEqual({ kind: 'fit', at: 0, piece: { id: 'choke', level: 1 } });
-    expect(placeMuzzle(m, 0, 'choke')).toEqual({ kind: 'upgrade', at: 0, piece: { id: 'choke', level: 2 } });
+    expect(placeMuzzle(m, 0, 'choke', MAX)).toEqual({ kind: 'fit', at: 0, piece: { id: 'choke', level: 1 } });
+    expect(placeMuzzle(m, 0, 'choke', MAX)).toEqual({
+      kind: 'upgrade',
+      at: 0,
+      piece: { id: 'choke', level: 2 },
+    });
     expect(m[0]).toEqual({ id: 'choke', level: 2 });
     const before = JSON.stringify(m);
-    expect(previewMuzzle(m, 0, 'wild_muzzle').kind).toBe('replace'); // preview changes nothing
+    expect(previewMuzzle(m, 0, 'wild_muzzle', MAX)!.kind).toBe('replace'); // preview changes nothing
     expect(JSON.stringify(m)).toBe(before);
-    placeMuzzle(m, 0, 'wild_muzzle');
+    placeMuzzle(m, 0, 'wild_muzzle', MAX);
     expect(m[0]).toEqual({ id: 'wild_muzzle', level: 1 });
   });
 
-  it('the same piece can still sit in two slots; moving swaps and never merges', () => {
+  it('a card for a fitted piece upgrades it wherever it is dropped (never a second copy); maxed: nothing', () => {
     const m = row({ id: 'choke', level: 1 }, null, null);
-    placeMuzzle(m, 1, 'choke');
-    expect(m.slice(0, 2)).toEqual([
-      { id: 'choke', level: 1 },
-      { id: 'choke', level: 1 },
-    ]);
-    moveMuzzle(m, 0, 2);
-    expect(m).toEqual([null, { id: 'choke', level: 1 }, { id: 'choke', level: 1 }]);
+    expect(placeMuzzle(m, 2, 'choke', MAX)).toEqual({
+      kind: 'upgrade',
+      at: 0,
+      piece: { id: 'choke', level: 2 },
+    });
+    expect(m).toEqual([{ id: 'choke', level: 2 }, null, null]);
+    m[0] = { id: 'choke', level: MAX };
+    expect(placeMuzzle(m, 1, 'choke', MAX)).toBeNull();
+    expect(m).toEqual([{ id: 'choke', level: MAX }, null, null]);
   });
 
   it('stacks: stats from every slot add up', () => {
@@ -92,7 +98,7 @@ describe('muzzle pieces', () => {
   });
 
   it('floors keep stacked downsides from breaking the gun', () => {
-    const t = totalMuzzle(data, row({ id: 'scatter_mouth', level: 6 }, { id: 'scatter_mouth', level: 6 }));
+    const t = totalMuzzle(data, row({ id: 'flared_muzzle', level: 6 }, { id: 'flared_muzzle', level: 6 }));
     const mods = muzzleWeaponMods(data, t);
     expect(mods.rangeMult).toBe(data.muzzles.floors.range);
     expect(mods.damageMult).toBe(data.muzzles.floors.damage);
@@ -120,7 +126,7 @@ describe('the muzzle on the gun', () => {
   });
 
   it('muzzle bullets are part of the same volley (the pellet rule)', () => {
-    const { weapon } = gunWith('double_barrel', { id: 'scatter_mouth', level: 1 });
+    const { weapon } = gunWith('double_barrel', { id: 'flared_muzzle', level: 2 });
     const w = new WeaponSystem(weapon, new RNG(1), new EventBus<GameEvents>());
     const out: ShotSpec[] = [];
     w.update(0.016, { fire: true, reload: false, aimAngle: 0 }, out);
@@ -156,22 +162,27 @@ describe('the muzzle on the gun', () => {
 describe('muzzle cards', () => {
   const t = (): BuildTarget => ({ build: createBuild(8, 3), support: {} });
 
-  it('every piece is offered, marked when the gun already has it (can upgrade)', () => {
+  it('every piece is offered, marked when the gun already has it (an upgrade); a maxed piece is not', () => {
     const target = t();
     target.build.muzzle[1] = { id: 'choke', level: 1 };
     const cards = candidateCards(data, target.build).flatMap(([c]) => (c.type === 'muzzle' ? [c] : []));
     expect(cards.map((c) => c.muzzleId).sort()).toEqual(data.muzzles.pieces.map((m) => m.id).sort());
     expect(cards.find((c) => c.muzzleId === 'choke')!.owned).toBe(true);
     expect(cards.find((c) => c.muzzleId === 'wild_muzzle')!.owned).toBe(false);
+    target.build.muzzle[1] = { id: 'choke', level: MAX };
+    const after = candidateCards(data, target.build).flatMap(([c]) =>
+      c.type === 'muzzle' ? [c.muzzleId] : [],
+    );
+    expect(after).not.toContain('choke');
   });
 
-  it('a muzzle card needs a muzzle slot and lands there', () => {
+  it('a new muzzle card needs a muzzle slot; its upgrade card finds the piece by itself', () => {
     const target = t();
     const card = { type: 'muzzle', muzzleId: 'compensator', owned: false } as const;
     expect(isCardValid(data, target.build, card)).toBe(true);
-    expect(() => applyCard(data, null, target, card)).toThrow();
-    applyCard(data, null, target, card, 2);
-    applyCard(data, null, target, card, 2);
+    expect(() => applyCard(data, target, card)).toThrow();
+    applyCard(data, target, card, 2);
+    applyCard(data, target, { ...card, owned: true });
     expect(target.build.muzzle[2]).toEqual({ id: 'compensator', level: 2 });
     expect(target.build.barrel.every((s) => s === null)).toBe(true);
   });

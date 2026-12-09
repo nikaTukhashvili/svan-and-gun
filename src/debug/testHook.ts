@@ -8,9 +8,11 @@ import { SceneKeys } from '../config';
 import type { RunResult } from '../core/events';
 import type { Card, RunBuild } from '../systems/build';
 import type { DpsStats } from '../systems/dpsMeter';
+import type { FissionUpgrade } from '../systems/fission';
 import type { ChestChoice, ChestKind, Equipment } from '../systems/items';
 import type { PlayerStats } from '../systems/stats';
 import type { LevelUpScene } from '../scenes/LevelUpScene';
+import type { DamageShare } from '../systems/damageLog';
 import { freshSave, type SaveSystem, type SaveV1 } from '../systems/save';
 
 /** Snapshot of the current run for tests. Positions in units. */
@@ -23,6 +25,10 @@ export interface RunDebugState {
   hp: number;
   maxHp: number;
   invulnerable: boolean;
+  /** A dash is running (hits are ignored). */
+  dashing: boolean;
+  /** The dash cooldown is over. */
+  dashReady: boolean;
   ammo: number;
   magSize: number;
   reloading: boolean;
@@ -95,6 +101,12 @@ export interface RunDebugApi {
   /** Current player stats (base, market, items and passives). */
   stats(): PlayerStats;
   pickups(): { kind: string; value: number; x: number; y: number }[];
+  /** A Fission orb lands 1.5 units from the Svan, inside the pickup radius, and flies in. */
+  dropFission(): void;
+  /** Fission orbs picked up this run, each with what it upgraded. */
+  fissions(): FissionUpgrade[][];
+  /** Damage per source this run, biggest first (results screen, build sheet). */
+  damage(): DamageShare[];
   /** Present in the Training Ground only. */
   playground?: PlaygroundDebugApi;
 }

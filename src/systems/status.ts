@@ -1,6 +1,8 @@
 /**
  * StatusEffectSystem (T21): Fire, Poison, Lightning, Frost (chill → freeze). Effects tick every statusTickSec (0.5 s),
- * not every frame. Elements never read each other; an enemy can carry all three at once.
+ * not every frame. Elements never read each other; an enemy can carry all of them at once.
+ * Fire builds up and explodes (Ember Shot ignites at max stacks); poison weakens and spreads
+ * (Venom Shot: poisoned enemies take more damage; the poison jumps on death).
  * Status damage ignores defence and counts as kills for scrap, score and Scavenger.
  */
 import type { Enemy, EnemySystem } from './enemies';
@@ -12,14 +14,21 @@ export interface LightningArc {
   y1: number;
 }
 
-/** A burst (Brimstone, Steam) or a freeze: where it went off, for the effects layer. */
+/** A burst (Brimstone, Steam), an ignite, a freeze or a poison spread: for the effects layer. */
 export interface Blast {
   x: number;
   y: number;
   radius: number;
   color: number;
-  /** For the sound: an area burst, or an enemy freezing. */
-  kind: 'burst' | 'freeze';
+  /** For the sound and the look. */
+  kind: 'burst' | 'freeze' | 'ignite' | 'spread';
+}
+
+/** Ember Shot's ignite at the burn's full stacks. */
+export interface IgniteSpec {
+  damage: number;
+  /** px */
+  radius: number;
 }
 
 /** Chill numbers at the module's tier (Frost Shot and its hybrids). */
@@ -35,12 +44,16 @@ export interface ChillSpec {
 
 const BRIMSTONE_COLOR = 0xc98a2e;
 const FREEZE_COLOR = 0x9fd8ff;
+const IGNITE_COLOR = 0xff6a2a;
+const SPREAD_COLOR = 0x6fdc5a;
 
 export class StatusEffectSystem {
   private tickTimer = 0;
   private readonly scratch: Enemy[] = [];
-  /** Bursts and freezes since the scene last drained this list. */
+  /** Bursts, ignites, freezes and spreads since the scene last drained this list. */
   readonly blasts: Blast[] = [];
+  /** Poison jumps (dead enemy → new host) since the scene last drained this list. */
+  readonly spreads: LightningArc[] = [];
   private readonly pendingBursts: {
     x: number;
     y: number;
@@ -48,6 +61,7 @@ export class StatusEffectSystem {
     damage: number;
     color: number;
     except?: Enemy;
+    kind: 'burst' | 'ignite';
   }[] = [];
   private draining = false;
 
@@ -66,13 +80,29 @@ export class StatusEffectSystem {
   /**
    * +1 burn stack, timer refreshed. Burns from several modules MERGE: the highest damage per
    * stack and the highest stack cap win, so the order of modules in the barrel never matters.
+   * `ignite` (Ember Shot): when the stacks reach the cap the burn ignites, an area burst around the
+   * enemy (itself included), and the stacks reset so it builds up again. Returns true if it ignited.
    */
-  applyBurn(e: Enemy, dps: number, durationSec: number, maxStacks: number): void {
+  applyBurn(e: Enemy, dps: number, durationSec: number, maxStacks: number, ignite?: IgniteSpec): boolean {
     const burning = e.burnStacks > 0;
     e.burnMax = burning ? Math.max(e.burnMax, maxStacks) : maxStacks;
     e.burnDps = burning ? Math.max(e.burnDps, dps) : dps;
     e.burnStacks = Math.min(e.burnStacks + 1, e.burnMax);
     e.burnTime = burning ? Math.max(e.burnTime, durationSec) : durationSec;
+    if (!burning) e.igniteDamage = e.igniteRadius = 0;
+    if (ignite && ignite.damage > e.igniteDamage) {
+      e.igniteDamage = ignite.damage;
+      e.igniteRadius = ignite.radius;
+    }
+    if (e.igniteDamage <= 0 || e.burnStacks < e.burnMax) return false;
+    const { x, y } = e;
+    const damage = e.igniteDamage;
+    const radius = e.igniteRadius;
+    e.burnStacks = 0;
+    e.burnTime = 0;
+    e.igniteDamage = e.igniteRadius = 0;
+    this.burst(x, y, radius, damage, IGNITE_COLOR, undefined, 'ignite');
+    return true;
   }
 
   /**
@@ -88,12 +118,15 @@ export class StatusEffectSystem {
     spreadRadius: number,
     canSpread = true,
     frostbiteMult = 1,
+    /** Venom Shot: extra damage taken while poisoned (0.15 = +15%). */
+    vuln = 0,
   ): void {
     if (e.poisonTime > 0) {
       e.poisonTime = Math.max(e.poisonTime, durationSec);
       e.poisonDps = Math.max(e.poisonDps, dps);
       e.poisonDuration = Math.max(e.poisonDuration, durationSec);
       e.frostbiteMult = Math.max(e.frostbiteMult, frostbiteMult);
+      e.poisonVuln = Math.max(e.poisonVuln, vuln);
       if (canSpread && spreadTargets > (e.poisonCanSpread ? e.poisonSpreadTargets : 0)) {
         e.poisonCanSpread = true;
         e.poisonSpreadTargets = spreadTargets;
@@ -102,6 +135,7 @@ export class StatusEffectSystem {
       return;
     }
     e.frostbiteMult = frostbiteMult;
+    e.poisonVuln = vuln;
     e.poisonTime = durationSec;
     e.poisonDps = dps;
     e.poisonDuration = durationSec;
@@ -139,19 +173,27 @@ export class StatusEffectSystem {
   }
 
   /**
-   * Area burst around a point (ignores defence): Brimstone on death, Steam on freeze. Bursts that
-   * set off more bursts (a chain of Brimstone deaths) are queued and run one after another, never
-   * nested, so a long chain cannot overflow the stack.
+   * Area burst around a point (ignores defence): Brimstone on death, Steam on freeze, Ember's
+   * ignite. Bursts that set off more bursts (a chain of Brimstone deaths) are queued and run one
+   * after another, never nested, so a long chain cannot overflow the stack.
    */
-  burst(x: number, y: number, radius: number, damage: number, color: number, except?: Enemy): void {
-    this.pendingBursts.push({ x, y, radius, damage, color, except });
+  burst(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    color: number,
+    except?: Enemy,
+    kind: 'burst' | 'ignite' = 'burst',
+  ): void {
+    this.pendingBursts.push({ x, y, radius, damage, color, except, kind });
     if (this.draining) return;
     this.draining = true;
     try {
       for (let b = this.pendingBursts.shift(); b; b = this.pendingBursts.shift()) {
-        this.blasts.push({ x: b.x, y: b.y, radius: b.radius, color: b.color, kind: 'burst' });
+        this.blasts.push({ x: b.x, y: b.y, radius: b.radius, color: b.color, kind: b.kind });
         for (const e of this.enemies.inRadius(b.x, b.y, b.radius, [])) {
-          if (e !== b.except) this.enemies.damage(e, b.damage, true, true);
+          if (e !== b.except) this.enemies.damage(e, b.damage, true, true, false, b.kind);
         }
       }
     } finally {
@@ -183,7 +225,7 @@ export class StatusEffectSystem {
       x = next.x;
       y = next.y;
       onReach?.(next);
-      this.enemies.damage(next, damage, false);
+      this.enemies.damage(next, damage, false, false, false, 'lightning');
     }
   }
 
@@ -198,19 +240,22 @@ export class StatusEffectSystem {
   private tick(t: number): void {
     for (const e of this.enemies.enemies) {
       if (!e.active) continue;
-      let damage = 0;
+      // Burn and poison are dealt as two hits so the damage breakdown can tell them apart.
+      let burn = 0;
+      let poison = 0;
       if (e.burnStacks > 0) {
-        damage += e.burnStacks * e.burnDps * t;
+        burn = e.burnStacks * e.burnDps * t;
         e.burnTime -= t;
         if (e.burnTime <= 0) e.burnStacks = 0;
       }
       if (e.poisonTime > 0) {
         const chilled = e.chillStacks > 0 || e.frozenTime > 0;
-        damage += e.poisonDps * Math.min(t, e.poisonTime) * (chilled ? e.frostbiteMult : 1);
+        poison = e.poisonDps * Math.min(t, e.poisonTime) * (chilled ? e.frostbiteMult : 1);
         e.poisonTime -= t;
         if (e.poisonTime <= 0) e.frostbiteMult = 1; // Frostbite's bonus ends with its poison
       }
-      if (damage > 0) this.enemies.damage(e, damage, true, true);
+      if (burn > 0) this.enemies.damage(e, burn, true, true, false, 'burn');
+      if (poison > 0) this.enemies.damage(e, poison, true, true, false, 'poison');
     }
   }
 
@@ -233,6 +278,17 @@ export class StatusEffectSystem {
       (e) => e === dead,
       [],
     );
-    for (const e of targets) this.applyPoison(e, dead.poisonDps, dead.poisonDuration, 0, 0, false);
+    if (targets.length === 0) return;
+    this.blasts.push({
+      x: dead.x,
+      y: dead.y,
+      radius: dead.radius * 1.6,
+      color: SPREAD_COLOR,
+      kind: 'spread',
+    });
+    for (const e of targets) {
+      this.spreads.push({ x0: dead.x, y0: dead.y, x1: e.x, y1: e.y });
+      this.applyPoison(e, dead.poisonDps, dead.poisonDuration, 0, 0, false, 1, dead.poisonVuln);
+    }
   }
 }

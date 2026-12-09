@@ -4,8 +4,11 @@ import type { EnemySystem } from '../../systems/enemies';
 import { Depth } from '../depth';
 import { ELITE_RING_RADIUS, FACING_SHAPES, TextureKeys } from '../placeholderTextures';
 
-/** Hit / wind-up flash (white), frozen (ice fill), chilled (blue tint) or plain. */
-type Look = 'flash' | 'frozen' | 'chilled' | 'plain';
+/**
+ * Hit / wind-up flash (white), frozen (ice fill), chilled (blue tint), burning (orange tint),
+ * poisoned (green tint) or plain. Burning and poisoned at once alternate between the two.
+ */
+type Look = 'flash' | 'frozen' | 'chilled' | 'burning' | 'poisoned' | 'plain';
 
 /** Shapes whose rotation shows direction (Ali's triangle, Ochopintre's diamond). */
 
@@ -38,6 +41,7 @@ export class EnemyView {
 
   sync(timeMs: number): void {
     const blinkOn = Math.floor(timeMs / 70) % 2 === 0;
+    const burnTurn = Math.floor(timeMs / 220) % 2 === 0;
     for (const e of this.system.enemies) {
       const img = this.images[e.index]!;
       const ring = this.rings[e.index]!;
@@ -70,9 +74,21 @@ export class EnemyView {
         if (fx * fx + fy * fy > 1) img.setRotation(Math.atan2(fy, fx));
       }
       const flash = e.hitFlash > 0 || (e.state === 'windup' && blinkOn);
+      const burning = e.burnStacks > 0;
+      const poisoned = e.poisonTime > 0;
       this.setLook(
         e.index,
-        flash ? 'flash' : e.frozenTime > 0 ? 'frozen' : e.chillStacks > 0 ? 'chilled' : 'plain',
+        flash
+          ? 'flash'
+          : e.frozenTime > 0
+            ? 'frozen'
+            : e.chillStacks > 0
+              ? 'chilled'
+              : burning && (!poisoned || burnTurn)
+                ? 'burning'
+                : poisoned
+                  ? 'poisoned'
+                  : 'plain',
       );
       img.setAlpha(e.state === 'stunned' ? 0.55 : 1);
     }
@@ -85,6 +101,8 @@ export class EnemyView {
     if (look === 'flash') img.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     else if (look === 'frozen') img.setTint(0xbfe8ff).setTintMode(Phaser.TintModes.FILL);
     else if (look === 'chilled') img.setTint(0x8fd0ff).setTintMode(Phaser.TintModes.MULTIPLY);
+    else if (look === 'burning') img.setTint(0xff8a50).setTintMode(Phaser.TintModes.MULTIPLY);
+    else if (look === 'poisoned') img.setTint(0x8fe070).setTintMode(Phaser.TintModes.MULTIPLY);
     else img.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
   }
 }

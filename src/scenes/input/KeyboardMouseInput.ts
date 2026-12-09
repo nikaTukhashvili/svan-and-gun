@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
 import type { InputSource, InputState } from '../../systems/input';
 
-type KeyName = 'W' | 'A' | 'S' | 'D' | 'R' | 'C' | 'ESC';
+type KeyName = 'W' | 'A' | 'S' | 'D' | 'R' | 'C' | 'ESC' | 'SPACE' | 'SHIFT';
 
-/** WASD to move, mouse to aim, hold left button to shoot, R to reload, C build sheet, Esc to pause. */
+/**
+ * WASD to move, mouse to aim, hold left button to shoot, R to reload, Space (or Shift) to dash,
+ * C build sheet, Esc to pause.
+ */
 export class KeyboardMouseInput implements InputSource {
   private readonly keys: Record<KeyName, Phaser.Input.Keyboard.Key>;
   private readonly world = new Phaser.Math.Vector2();
@@ -15,6 +18,7 @@ export class KeyboardMouseInput implements InputSource {
     reload: false,
     pause: false,
     buildSheet: false,
+    dash: false,
   };
 
   constructor(
@@ -23,7 +27,7 @@ export class KeyboardMouseInput implements InputSource {
   ) {
     const keyboard = scene.input.keyboard;
     if (!keyboard) throw new Error('Keyboard input is disabled in the game config');
-    this.keys = keyboard.addKeys('W,A,S,D,R,C,ESC') as Record<KeyName, Phaser.Input.Keyboard.Key>;
+    this.keys = keyboard.addKeys('W,A,S,D,R,C,ESC,SPACE,SHIFT') as Record<KeyName, Phaser.Input.Keyboard.Key>;
     scene.input.mouse?.disableContextMenu();
   }
 
@@ -52,6 +56,10 @@ export class KeyboardMouseInput implements InputSource {
     s.reload = Phaser.Input.Keyboard.JustDown(k.R);
     s.pause = Phaser.Input.Keyboard.JustDown(k.ESC);
     s.buildSheet = Phaser.Input.Keyboard.JustDown(k.C);
+    // Both keys are read every frame so neither keeps a stale JustDown.
+    const space = Phaser.Input.Keyboard.JustDown(k.SPACE);
+    const shift = Phaser.Input.Keyboard.JustDown(k.SHIFT);
+    s.dash = space || shift;
     return s;
   }
 }

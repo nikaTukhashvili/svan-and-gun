@@ -24,8 +24,6 @@ export interface ShotSpec {
   crit: boolean;
   /** Same for every pellet of one trigger pull (the pellet rule, TDD: ModPipeline). */
   volleyId: number;
-  /** Barrel chain this shot uses (Double Barrel alternates); set by applyOnFire. */
-  chain?: number;
 }
 
 /** Effective gun numbers after player stats and Core Tier. Distances in pixels. */
@@ -48,30 +46,22 @@ export interface WeaponStats {
 }
 
 /**
- * Gun + player stats + Core Tier + build (barrel, support perks, muzzle) -> effective numbers.
- * Tier I is the base; each tier above adds tierBonus (Tier V = +40% damage, +20% fire rate).
+ * Gun + player stats + build (support perks, muzzle) -> effective numbers.
  * Bullet speed stat scales both projectile speed and range (GDD: Player character).
  */
 export function computeWeaponStats(
   gun: GunDef,
   stats: PlayerStats,
-  coreTier: number,
   mods: WeaponMods = NO_WEAPON_MODS,
 ): WeaponStats {
-  const tiers = Math.max(0, coreTier - 1);
   const m = mods.muzzle;
   const pellets = gun.pellets + m.extraBullets;
   let spreadDeg = Math.max(0, (gun.spreadDeg + m.spreadAddDeg) * m.spreadMult);
   if (pellets > 1) spreadDeg = Math.max(spreadDeg, m.minFanDeg);
   return {
-    damage: gun.damage * stats.damage * (1 + gun.tierBonus.damage * tiers) * m.damageMult,
+    damage: gun.damage * stats.damage * m.damageMult,
     pellets,
-    shotsPerSecond:
-      gun.shotsPerSecond *
-      stats.fireRate *
-      (1 + gun.tierBonus.fireRate * tiers) *
-      mods.fireRateMult *
-      m.fireRateMult,
+    shotsPerSecond: gun.shotsPerSecond * stats.fireRate * mods.fireRateMult * m.fireRateMult,
     magSize: Math.max(1, Math.round(gun.magSize * mods.magMult)),
     reloadSec: (gun.reloadSec / stats.reloadSpeed) * mods.reloadMult,
     spreadDeg,

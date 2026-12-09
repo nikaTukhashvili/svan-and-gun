@@ -45,6 +45,22 @@ export class Player extends Phaser.Physics.Arcade.Image {
     this.barrel.setAlpha(alpha);
   }
 
+  /** Dash trail: a fading copy of the Svan left behind each frame of a dash (cosmetic). */
+  leaveAfterimage(): void {
+    const ghost = this.scene.add
+      .image(this.x, this.y, TextureKeys.player)
+      .setAlpha(0.45)
+      .setTint(0x9fd8ff)
+      .setDepth(Depth.player - 2);
+    this.scene.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      scale: 0.8,
+      duration: 220,
+      onComplete: () => ghost.destroy(),
+    });
+  }
+
   /** Purple while slowed by a Rokapi curse. */
   setSlowed(on: boolean): void {
     if (on) this.setTint(0xb48cff);

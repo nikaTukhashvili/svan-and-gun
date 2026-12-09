@@ -1,5 +1,6 @@
 /**
- * Levelling and the level-up screen: cards, reroll, placing modules (fusion), swapping slots,
+ * Levelling and the level-up screen: cards, reroll, placing modules (the barrel is a set:
+ * upgrade cards and Mutations apply on click, a new module fills an empty slot or replaces one),
  * drops and chests.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -13,8 +14,8 @@ const levelUpClosed = (page: Page) =>
 const picked = (page: Page) => page.evaluate(() => window.__svan!.run!.state().cardsPicked);
 
 /**
- * Take path 1, then card 1. A module or muzzle card then asks for a slot: '1' puts it in slot 1,
- * and a replace asks for '1' once more.
+ * Take path 1, then card 1. A new module or piece goes into the first empty slot; with its row
+ * full it asks for a slot: '1' picks slot 1, and the replace asks for '1' once more.
  */
 async function pickFirst(page: Page): Promise<void> {
   const before = await picked(page);
@@ -103,143 +104,96 @@ test('a level-up first asks for a path (Gods or Gunsmith), then shows its cards'
   expect(errors).toEqual([]);
 });
 
-test('clicking a card onto the same module upgrades it, with a preview first', async ({ page }) => {
+test('an upgrade card applies on click: the module in the barrel goes up a level', async ({ page }) => {
   const errors = trackErrors(page);
   await startRun(page, 'long_gun');
   await page.evaluate(() => {
     const run = window.__svan!.run!;
     const b = run.build();
-    b.barrel[0] = { id: 'ember_shot', tier: 2 };
+    b.barrel[3] = { id: 'ember_shot', tier: 2 };
     run.setBuild(b);
     run.queueHand([{ type: 'module', modId: 'ember_shot', family: 'element', upgrades: true }]);
     run.grantScrap(5);
   });
   await levelUpOpen(page);
-  await page.keyboard.press('1'); // the Ember Shot card: now choose a slot
-  const [hx, hy] = await slotAt(page, 0);
-  const hover = await gamePoint(page, hx, hy);
-  await page.mouse.move(hover.x, hover.y);
   await page.waitForTimeout(150);
-  await page.screenshot({ path: test.info().outputPath('upgrade-preview.png') });
-  await page.mouse.click(hover.x, hover.y);
+  await page.screenshot({ path: test.info().outputPath('upgrade-card.png') });
+  await page.keyboard.press('1');
   await levelUpClosed(page);
   const build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
-  expect(build.barrel.slice(0, 2)).toEqual([{ id: 'ember_shot', tier: 3 }, null]);
+  expect(build.barrel[3]).toEqual({ id: 'ember_shot', tier: 3 });
+  expect(build.barrel.filter((s) => s?.id === 'ember_shot')).toHaveLength(1); // never a second copy
   expect(errors).toEqual([]);
 });
 
-test('a Mutation dragged onto two maxed elements makes their hybrid', async ({ page }) => {
+test('a Mutation card names its hybrid and applies on click, wherever the two elements sit', async ({
+  page,
+}) => {
   const errors = trackErrors(page);
   await startRun(page, 'long_gun');
   await page.evaluate(() => {
     const run = window.__svan!.run!;
     const b = run.build();
     b.barrel[0] = { id: 'ember_shot', tier: 3 };
-    b.barrel[1] = { id: 'thunder_spark', tier: 3 };
+    b.barrel[5] = { id: 'thunder_spark', tier: 3 };
     run.setBuild(b);
-    run.queueHand([{ type: 'mutation' }]);
+    run.queueHand([{ type: 'mutation', hybrid: 'plasma', a: 'ember_shot', b: 'thunder_spark' }]);
     run.grantScrap(5);
   });
   await levelUpOpen(page);
-  const card = await gamePoint(page, 640, 270);
-  const [sx, sy] = await slotAt(page, 0);
-  const slot = await gamePoint(page, sx + 20, sy); // right half of slot 1: the pair with slot 2
-  await page.mouse.move(card.x, card.y);
-  await page.mouse.down();
-  await page.mouse.move(slot.x, slot.y, { steps: 12 });
-  await page.screenshot({ path: test.info().outputPath('mutation-preview.png') });
-  await page.mouse.up();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: test.info().outputPath('mutation-card.png') });
+  await page.keyboard.press('1');
   await levelUpClosed(page);
   const build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
-  expect(build.barrel.slice(0, 2)).toEqual([{ id: 'plasma', tier: 3 }, null]);
+  expect(build.barrel[0]).toEqual({ id: 'plasma', tier: 1 });
+  expect(build.barrel[5]).toBeNull();
   expect(errors).toEqual([]);
 });
 
-test('dragging a module card onto a filled slot inserts it; the others slide over', async ({ page }) => {
+test('a new module clicked fills the first empty slot; dragged onto a module it replaces it', async ({
+  page,
+}) => {
   const errors = trackErrors(page);
   await startRun(page, 'long_gun');
   await page.evaluate(() => {
     const run = window.__svan!.run!;
     const b = run.build();
     b.barrel[0] = { id: 'ember_shot', tier: 1 };
-    b.barrel[1] = { id: 'twin_shot', tier: 1 };
     run.setBuild(b);
     run.queueHand([{ type: 'module', modId: 'ricochet', family: 'grey', upgrades: false }]);
     run.grantScrap(5);
   });
   await levelUpOpen(page);
-  // The single card sits in the middle; drop it on slot 2 (Twin Shot).
-  const card = await gamePoint(page, 640, 270);
-  const [sx, sy] = await slotAt(page, 1);
-  const slot = await gamePoint(page, sx, sy);
-  await page.mouse.move(card.x, card.y);
-  await page.mouse.down();
-  await page.mouse.move(slot.x, slot.y, { steps: 12 });
-  await page.screenshot({ path: test.info().outputPath('drag-preview.png') });
-  await page.mouse.up();
-  await levelUpClosed(page);
-  const build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
-  expect(build.barrel.slice(0, 4)).toEqual([
-    { id: 'ember_shot', tier: 1 },
-    { id: 'ricochet', tier: 1 },
-    { id: 'twin_shot', tier: 1 },
-    null,
-  ]);
-  expect(errors).toEqual([]);
-});
-
-test('a card dropped next to the same module stays separate; dropped on it, it upgrades', async ({
-  page,
-}) => {
-  const ember = { type: 'module', modId: 'ember_shot', family: 'element', upgrades: true } as const;
-  await startRun(page, 'long_gun');
-  await page.evaluate((card) => {
-    const run = window.__svan!.run!;
-    const b = run.build();
-    b.barrel[0] = { id: 'ember_shot', tier: 1 };
-    run.setBuild(b);
-    run.queueHand([card]);
-    run.grantScrap(5);
-  }, ember);
-  await levelUpOpen(page);
-  await dragGame(page, [640, 270], await slotAt(page, 1)); // next to it
+  await page.keyboard.press('1');
   await levelUpClosed(page);
   let build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
-  expect(build.barrel.slice(0, 2)).toEqual([
+  expect(build.barrel.slice(0, 3)).toEqual([
     { id: 'ember_shot', tier: 1 },
-    { id: 'ember_shot', tier: 1 },
+    { id: 'ricochet', tier: 1 },
+    null,
   ]);
 
-  await page.evaluate((card) => {
-    window.__svan!.run!.queueHand([card]);
+  await page.evaluate(() => {
+    window.__svan!.run!.queueHand([
+      { type: 'module', modId: 'piercing_bore', family: 'grey', upgrades: false },
+    ]);
     window.__svan!.run!.grantScrap(15);
-  }, ember);
+  });
   await levelUpOpen(page);
-  await dragGame(page, [640, 270], await slotAt(page, 0)); // onto it
-  await page.waitForTimeout(120);
-  await page.screenshot({ path: test.info().outputPath('upgrade-flash.png') });
+  const target = await slotAt(page, 0);
+  await dragGame(page, [640, 270], target); // onto Ember Shot: asks to confirm the replace
+  expect(await picked(page)).toBe(1);
+  await page.screenshot({ path: test.info().outputPath('replace-confirm.png') });
+  const t = await gamePoint(page, target[0], target[1]);
+  await page.mouse.click(t.x, t.y); // confirm
   await levelUpClosed(page);
   build = await page.evaluate(() => window.__svan!.run!.build());
   expect(build.barrel.slice(0, 2)).toEqual([
-    { id: 'ember_shot', tier: 2 },
-    { id: 'ember_shot', tier: 1 },
+    { id: 'piercing_bore', tier: 1 },
+    { id: 'ricochet', tier: 1 },
   ]);
-});
-
-test('dragging a module onto another slot swaps them', async ({ page }) => {
-  await startRun(page, 'long_gun');
-  await page.evaluate(() => {
-    const run = window.__svan!.run!;
-    const b = run.build();
-    b.barrel[0] = { id: 'split_shot', tier: 1 };
-    b.barrel[1] = { id: 'ricochet', tier: 2 };
-    run.setBuild(b);
-    run.grantScrap(5);
-  });
-  await levelUpOpen(page);
-  await dragGame(page, await slotAt(page, 0), await slotAt(page, 1));
-  const build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
-  expect(build.barrel.slice(0, 2).map((s) => s?.id)).toEqual(['ricochet', 'split_shot']);
+  expect(errors).toEqual([]);
 });
 
 test('a muzzle card dragged onto the same piece upgrades it', async ({ page }) => {
@@ -327,13 +281,13 @@ for (const gunId of ['long_gun', 'double_barrel', 'scrap_smg'] as const) {
       const b = run.build();
       const mods = [
         { id: 'ember_shot', tier: 3 },
-        { id: 'overcharger', tier: 1 },
+        { id: 'ricochet', tier: 1 },
         { id: 'thunder_spark', tier: 1 },
-        { id: 'booster_right', tier: 1 },
+        { id: 'venom_shot', tier: 2 },
         { id: 'plasma', tier: 3 },
-        { id: 'twin_shot', tier: 2 },
-        { id: 'brace', tier: 1 },
-        { id: 'heavy_slug', tier: 1 },
+        { id: 'split_shot', tier: 2 },
+        { id: 'frost_shot', tier: 1 },
+        { id: 'piercing_bore', tier: 1 },
       ];
       b.barrel = b.barrel.map((_, i) => mods[i] ?? null);
       const pieces = [
@@ -343,7 +297,7 @@ for (const gunId of ['long_gun', 'double_barrel', 'scrap_smg'] as const) {
       ];
       b.muzzle = b.muzzle.map((_, i) => pieces[i] ?? null);
       run.setBuild(b);
-      run.grantScrap(5 + 15 + 25 + 35 + 45 + 55 + 65 + 75 + 85 + 95 + 105 + 115); // all slots open
+      run.grantScrap(5 + 15 + 25 + 35 + 45 + 55 + 65 + 75 + 85 + 95 + 105 + 115); // a few level-ups queued
     });
     await levelUpOpen(page);
     await page.screenshot({ path: test.info().outputPath(`slots-${gunId}.png`) });

@@ -12,10 +12,10 @@ const data = loadGameData();
 const stats = computeStats(baseStats(data.config, data.cards), emptyBonuses(), emptyBonuses());
 const DT = 1 / 60;
 
-function makeWeapon(gunId: string, playerStats: PlayerStats = stats, tier = 1) {
+function makeWeapon(gunId: string, playerStats: PlayerStats = stats) {
   const bus = new EventBus<GameEvents>();
   const gun = getById(data.guns, gunId, 'gun');
-  const weapon = new WeaponSystem(computeWeaponStats(gun, playerStats, tier), new RNG(1), bus);
+  const weapon = new WeaponSystem(computeWeaponStats(gun, playerStats), new RNG(1), bus);
   return { weapon, bus };
 }
 
@@ -33,24 +33,24 @@ describe('computeWeaponStats', () => {
   const gun = getById(data.guns, 'long_gun', 'gun');
 
   it('converts ranges and speeds from units to pixels', () => {
-    const w = computeWeaponStats(gun, stats, 1);
+    const w = computeWeaponStats(gun, stats);
     expect(w.range).toBe(u(14));
     expect(w.bulletSpeed).toBe(u(30));
   });
 
-  it('applies Core Tiers: Tier V is +40% damage and +20% fire rate', () => {
-    const w = computeWeaponStats(gun, stats, 5);
-    expect(w.damage).toBeCloseTo(60 * 1.4);
-    expect(w.shotsPerSecond).toBeCloseTo(0.8 * 1.2);
+  it('damage and fire rate are the gun times the player stats (no Core Tier any more)', () => {
+    const w = computeWeaponStats(gun, { ...stats, damage: 1.5, fireRate: 1.25 });
+    expect(w.damage).toBeCloseTo(60 * 1.5);
+    expect(w.shotsPerSecond).toBeCloseTo(0.8 * 1.25);
   });
 
   it('makes reloads faster as reload speed goes up', () => {
-    const w = computeWeaponStats(gun, { ...stats, reloadSpeed: 1.25 }, 1);
+    const w = computeWeaponStats(gun, { ...stats, reloadSpeed: 1.25 });
     expect(w.reloadSec).toBeCloseTo(1.6);
   });
 
   it('scales range with the bullet speed stat', () => {
-    const w = computeWeaponStats(gun, { ...stats, bulletSpeed: 1.5 }, 1);
+    const w = computeWeaponStats(gun, { ...stats, bulletSpeed: 1.5 });
     expect(w.range).toBeCloseTo(u(21));
     expect(w.bulletSpeed).toBeCloseTo(u(45));
   });

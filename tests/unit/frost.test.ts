@@ -166,7 +166,9 @@ describe('Frost Shot and its hybrids', () => {
     a.chillStacks = 0;
     const plainHp = a.hp;
     w.status.update(data.config.combat.statusTickSec);
-    expect(chilledTick).toBeCloseTo((plainHp - a.hp) * 2);
+    const mult = (data.barrelMods.find((m) => m.id === 'frostbite')!.base as { chilledPoisonMult: number })
+      .chilledPoisonMult;
+    expect(chilledTick).toBeCloseTo((plainHp - a.hp) * mult);
   });
 
   it('Hailstorm chills every enemy its chain reaches', () => {

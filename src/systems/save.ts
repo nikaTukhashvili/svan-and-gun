@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { CONTROL_SETTINGS } from './inputMode';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const HighScoreSchema = z.strictObject({
   score: z.number().int().min(0),
@@ -69,8 +69,29 @@ export function freshSave(): SaveV1 {
   };
 }
 
-/** migrations[n] turns a version-n save into version n+1. Empty until a v2 exists. */
-export const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {};
+/**
+ * Market buffs removed in v2 (bullet speed and reload speed, the declutter), with the cost numbers
+ * they had then. Historical constants: the refund must match what the player actually paid.
+ */
+const RETIRED_V2_BUFFS: Record<string, { baseCost: number; costGrowth: number }> = {
+  bullet_speed: { baseCost: 60, costGrowth: 1.5 },
+  reload_speed: { baseCost: 80, costGrowth: 1.5 },
+};
+
+/** migrations[n] turns a version-n save into version n+1. */
+export const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
+  // v1 → v2: refund the silver spent on retired market buffs and drop their levels.
+  1: (old) => {
+    const levels = { ...((old.buffLevels as Record<string, number> | undefined) ?? {}) };
+    let silver = typeof old.silver === 'number' ? old.silver : 0;
+    for (const [id, cost] of Object.entries(RETIRED_V2_BUFFS)) {
+      const level = levels[id] ?? 0;
+      for (let l = 0; l < level; l++) silver += Math.round(cost.baseCost * cost.costGrowth ** l);
+      delete levels[id];
+    }
+    return { ...old, version: 2, silver, buffLevels: levels };
+  },
+};
 
 export type SaveNotice = 'broken' | 'unavailable' | null;
 

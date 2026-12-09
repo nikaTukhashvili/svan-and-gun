@@ -50,8 +50,10 @@ To make that true in practice, files in `systems/` and `core/` never `import Pha
 | `player:damaged` | `{amount, hpLeft}` | Player | HUD, camera shake |
 | `player:levelUp` | `{level}` | ProgressionSystem | LevelUpScene (queued) |
 | `player:scrap` | `{scrap, toNext}` | ProgressionSystem | HUD |
+| `player:dashed` | `{dirX, dirY}` | GameScene (Dash) | Sfx |
 | `weapon:fired` / `weapon:reload` / `weapon:reloaded` | `{ammo, magSize}` | WeaponSystem | HUD, magazine mods (reload = started, reloaded = magazine full) |
 | `mod:applied` | `{modId, slot, tier, fused}` | Level-up pick | HUD slot icons, fusion feedback |
+| `enemy:damaged` | `{uid, x, y, amount, crit, byStatus, source}` | EnemySystem.damage | damage numbers, hit sound, DPS meter, DamageLog |
 | `enemy:killed` | `{type, elite, x, y, byStatus}` | Enemy / StatusEffectSystem | DropSystem, ScoreSystem, poison spread, Scavenger |
 | `timeline:event` | `{type, at}` | SpawnDirector | HUD warnings, audio |
 | `boss:spawned` / `boss:phase` / `boss:dead` | `{phase, hpLeft}` | Boss | HUD boss bar, camera |
@@ -142,7 +144,7 @@ Powder barrels are obstacles with HP: a bullet hit damages them and they explode
 
 - All gameplay timers (run timer, cooldowns, status ticks, spawn director) use GameScene's own clock and delta, so they stop when LevelUpScene or PauseScene pauses GameScene. Nothing uses `Date.now()` or `setTimeout` for gameplay.
 - The frame delta is clamped to 50 ms so one slow frame cannot move everything a long way.
-- The clamp alone does not stop tunnelling. A Long Gun bullet moves 30 units/s (960 px/s, more with Long Rifling), which is 16 px in a normal frame and 48 px in a clamped one, while a Kaji Imp is about 24 px wide. Bullets are therefore hit-tested as a swept segment from their previous position to their current one against enemy circles from the spatial hash, not with a plain Arcade overlap.
+- The clamp alone does not stop tunnelling. A Long Gun bullet moves 30 units/s (960 px/s, more with the Rifled Crown), which is 16 px in a normal frame and 48 px in a clamped one, while a Kaji Imp is about 24 px wide. Bullets are therefore hit-tested as a swept segment from their previous position to their current one against enemy circles from the spatial hash, not with a plain Arcade overlap.
 - When the browser tab or window loses focus, the game opens PauseScene automatically. This prevents a huge delta spike and an unfair death on return.
 
 ## Player, gun and projectile pipeline
@@ -155,11 +157,12 @@ A trigger pull becomes bullets in three steps: the Core builds a base shot, barr
 - Input: WASD to a normalised velocity vector; aim is the angle from the player to the mouse in world space; hold-to-fire or auto-fire from settings.
 - Input sources (2026-11-23, GDD: Controls (mobile)). GameScene owns one `Controls` (`scenes/input/Controls.ts`), an `InputSource` that holds both `KeyboardMouseInput` and `TouchInput` and picks one each frame with `controlMode(setting, lastDevice())` from `systems/inputMode.ts` (pure, unit tested):
   - `deviceTracker.ts` is installed once in `main.ts`. It guesses the device at startup (`(pointer: coarse)` and `maxTouchPoints`; `?touch` forces touch), then listens to pointer events (not mouse events, which phones fake after a tap) and keydown.
-  - `TouchInput`: a pointerdown on the left or right half of the screen claims the move or aim stick, centred where it landed; touches on its buttons (pause, build, reload) are skipped. Stick pointers are **polled** each frame, so a thumb lifted while a modal scene had GameScene paused cannot leave a stick stuck down. `stickVector` clamps to `touch.stickRadius`, removes the dead zone and rescales to 0..1, so `moveX/moveY` now has length 0..1 (not just 0 or 1). Fire = aim stick strength ≥ `touch.fireThreshold`, or auto-fire.
+  - `TouchInput`: a pointerdown on the left or right half of the screen claims the move or aim stick, centred where it landed; touches on its buttons (pause, build, reload, dash) are skipped. Stick pointers are **polled** each frame, so a thumb lifted while a modal scene had GameScene paused cannot leave a stick stuck down. `stickVector` clamps to `touch.stickRadius`, removes the dead zone and rescales to 0..1, so `moveX/moveY` now has length 0..1 (not just 0 or 1). Fire = aim stick strength ≥ `touch.fireThreshold`, or auto-fire.
   - `aimWorld` in touch mode is a point far along the aim (the grenade clamps to its throw range). The crosshair is drawn a fixed distance in front of the player.
   - Game config `input.activePointers: 3` (two thumbs and a button). GameScene pauses when touch mode is on and `scale.isPortrait`; `index.html` shows a rotate message and sets `touch-action: none`.
   - The setting is `settings.controls` (`auto | touch | keyboard`, default `auto`, so older saves stay valid).
 - Damage taken: `max(1, hit − defence)`, then 0.5 s of invulnerability. HP 0 emits `run:ended {result:'defeat'}`.
+- Dash (2026-12-09): `systems/dash.ts` (pure, unit tested) holds the direction (move input, or the aim angle when standing still), time left and cooldown. `InputState.dash` is an edge (Space/Shift, or the DASH touch button). Each frame GameScene runs `dash.update(dt)`, then `tryStart`; while active it moves the body at `distance / durationSec` (ignoring the Rokapi slow; Arcade colliders still stop it at walls), leaves an afterimage and sets `PlayerHealth.evading`, which makes `takeHit` return 0 without the hit blink. `player:dashed` plays the sound; the HUD reads `dash.readiness` (0..1).
 
 ### WeaponSystem: ammo and reload
 
@@ -171,24 +174,26 @@ A trigger pull becomes bullets in three steps: the Core builds a base shot, barr
 
 Two pure modules in `src/systems`:
 
-- **`fusion.ts`**: the barrel rules (revised 2026-11-21). Nothing merges by itself. `place(build, layout, slot, module, open)` upgrades the same module (`canUpgrade`, capped by `maxTier`: elements at `config.slots.maxElementTier`, grey uncapped), else places / inserts and shifts / replaces. `mutate(build, layout, slot, prefer)` turns two maxed, different neighbouring elements into their hybrid (`hybridOf`, `canMutate`, `mutationPair`, `mutationPairs`); hybrids are made at `hybridTier` and are final. `moveModule` only moves or swaps. `previewPlace` / `previewMutate` run the same logic on a copy. `tierParams(def, tier)` (base + perTier × (tier − 1), counts rounded), `neighbours(layout, i)` (same chain only).
+- **`fusion.ts`**: the barrel rules (revised 2026-12-09: the barrel is a set). `maxLevel(data)` = `config.slots.maxLevel`, the one cap for every module (`maxTier` returns it). `place(build, slot, module)`: if the barrel holds the module, it goes up one level at its own slot (`canUpgrade`; nothing if maxed); else an empty slot takes it, or it replaces the module there. `mutationOptions(build)` lists every pair of different maxed elements (anywhere) whose hybrid the barrel does not hold; `mutate(build, {hybrid, a, b})` puts the hybrid at level 1 in the first parent's slot and empties the other. `firstEmpty`, `ownedIndex`, `previewPlace` (same logic on a copy), `tierParams(def, level)` (base + perTier × (level − 1), counts rounded).
 - **`modPipeline.ts`**: turns the barrel into behaviour.
 
 ```typescript
-interface ModSlot { id: string; tier: number }          // tier = copies fused in, no cap
-interface SlotMod { slot; chain; id; tier; p /* numbers at tier */; k /* strength */; critOnly }
+interface ModSlot { id: string; tier: number }          // tier = level, 1..config.slots.maxLevel
+interface SlotMod { slot; id; tier; p /* numbers at tier */; k /* strength */; critOnly }
 interface Pipeline {
-  layout; barrel: SlotMod[]; fittings: FittingInfo[]; strength: number[]; // per slot, for the UI
+  layout; barrel: SlotMod[]; strength: number[]; // per slot, for the UI
   weaponMods; support: SupportEffects; deathBlast: { damage; radius } | null;
 }
 ```
 
-1. **Strength:** each fitting multiplies `k` of its tiered neighbours in the same chain (`1 + left` / `1 + right`). The SMG's last slot gets ×critChamberMult and `critOnly`.
-2. **Base shot:** the Core makes its `ShotSpec[]` and `applyOnFire` sets each shot's chain (Double Barrel alternates by `volleyId`).
-3. **onFire:** Twin Shot, Long Rifling, Piercing Bore and Heavy Slug change the shots of their chain, scaled by `k`.
-4. **onHit:** `HitResolver.onHit` runs every on-hit module of the bullet's chain (elements, hybrids, Split Shot). `onStop` runs Ricochet when the bullet would stop. Slot order plays no part.
+1. **Strength:** `k` starts at 1 (neighbours never change it; fittings were removed 2026-12-09). The SMG's last slot gets ×critChamberMult and `critOnly`; element themes multiply their element's modules.
+2. **Base shot:** the Core makes its `ShotSpec[]`. (Split barrels / chains were removed 2026-12-09: every module applies to every shot.)
+3. **onFire:** Piercing Bore adds pierce to the shots, scaled by `k`. Since the declutter (2026-11-24) the barrel only decides what happens on a hit; the shape of the shot (bullets, speed, damage trade-offs) is the muzzle's job.
+4. **onHit:** `HitResolver.onHit` runs every on-hit module (elements, hybrids, Split Shot). `onStop` runs Ricochet when the bullet would stop. Slot order plays no part.
 5. **Muzzle:** `buildPipeline` adds up the muzzle (`totalMuzzle`) into `Pipeline.muzzle` and `weaponMods.muzzle` (see below); `computeWeaponStats` applies it to the Core's numbers.
 6. **Hybrids:** Plasma and Blight Arc call `StatusEffectSystem.chainLightning` with an `onReach` callback that burns / poisons every enemy reached; Brimstone burns and poisons, and `StatusEffectSystem.deathBlast` (synced from the pipeline each frame) bursts a burning, poisoned enemy on death. Bursts are queued in `status.blasts` for the effects layer.
+7. **Ember and Venom (element rework 2026-12-09):** `applyBurn(e, dps, sec, maxStacks, ignite?)` stores Ember's ignite on the enemy (`igniteDamage`, `igniteRadius`; strongest wins, cleared when a new burn starts); when the stacks reach `burnMax` with an ignite stored, it bursts through `StatusEffectSystem.burst(..., kind 'ignite')` around the enemy (itself included), and the stacks reset. `applyPoison(..., vuln)` stores Venom's weakening in `Enemy.poisonVuln`; `EnemySystem.damage` multiplies every non-poison hit on a poisoned enemy by `1 + poisonVuln`. Spread poison keeps it. Each spread is pushed to `status.spreads` (dead → new host) and a `spread` blast, for the effects layer. Blast kinds: `burst`, `ignite`, `freeze`, `spread`; GameScene plays the sound of the same name.
+8. **Element visuals (scenes only):** `BulletView.sync(colors)` tints bullets with the barrel's element and hybrid colors (`barrelMods.json > color`, one per bullet in turn, cached per pipeline in GameScene). `EnemyView` adds `burning` and `poisoned` tints (alternating when both). `EffectsLayer.draw(..., enemies)` draws flames per burn stack, an ignite warning ring one stack before the cap, poison bubbles and the weakened ring, plus `ignite()` shockwaves and `poisonSpread()` trails. `DamageNumbers.spawn(..., source)` colors numbers by `DamageSource`.
 
 **Resolution rules**
 
@@ -204,34 +209,50 @@ Scrap fills a level bar; each level opens LevelUpScene with 3 cards from CardDra
 
 ### Muzzle (2026-11-21)
 
-`src/systems/muzzle.ts` (pure): `RunBuild.muzzle: (MuzzleSlot | null)[]` with `MuzzleSlot { id; level }` (no cap). The slot count comes from `guns.json > muzzleSlots`.
+`src/systems/muzzle.ts` (pure): `RunBuild.muzzle: (MuzzleSlot | null)[]` with `MuzzleSlot { id; level }` (up to `config.slots.maxLevel`). The slot count comes from `guns.json > muzzleSlots`.
 
-- `previewMuzzle` / `placeMuzzle(muzzle, i, id)`: empty slot → `fit` (level 1); the same piece → `upgrade` (+1 level); another piece → `replace`. `moveMuzzle` moves or swaps and never merges.
+- `previewMuzzle` / `placeMuzzle(muzzle, i, id, maxLevel)`: a fitted piece → `upgrade` (+1 level at its own slot; null when maxed); else an empty slot → `fit` (level 1), another piece → `replace`. The muzzle is a set like the barrel.
 - `muzzleStats(def, level)`: base + perLevel × (level − 1), bullets rounded. `totalMuzzle` adds every fitted piece.
 - `muzzleWeaponMods(data, totals)`: the totals as multipliers with the floors from `muzzles.json` (damage, fire rate, range, bullet speed), extra bullets, spread (flat degrees, then ×(1 + spreadPct)), crit chance, and `minFanDeg` when bullets were added.
 - `computeWeaponStats`: pellets = gun pellets + extra bullets (one volley, so the pellet rule holds); spread at least `minFanDeg` when there is more than one pellet; `WeaponStats.critChance` rolls on the seeded RNG per trigger pull, on top of `critEveryN`.
-- Muzzle cards: `Card { type: 'muzzle'; muzzleId; owned }`, weight `cards.typeWeights.muzzle` shared by all pieces; `applyCard` needs the muzzle slot.
+- Muzzle cards: `Card { type: 'muzzle'; muzzleId; owned }`, weight `cards.typeWeights.muzzle` shared by the pieces offered (an owned one × `upgradesOwnedMult`; a maxed one is not offered); `applyCard` needs a muzzle slot only for a new piece (`needsSlot`).
 - `guns.json > startingSupport` seeds `RunState.support` at run start (Double Barrel: Grenade Mag 1).
 
 ### Levelling
 
 - `scrapToNext(level) = xpBase + xpStep × (level − 1)` with `xpBase = 5`, `xpStep = 10` from `config.json` (5, 15, 25…). `level` is the player's current level.
 - Several level-ups from one big pickup are queued and shown one after another.
-- Barrel slot unlock levels live in `config.json` > slots.barrelUnlockLevels (4 open at level 1, then levels 4, 7, 10, 13).
+- Every barrel slot is open from the start (slot unlock levels removed 2026-12-09).
 
 
-**Paths (2026-11-21).** `cards.json > paths` lists the level-up paths and the card types each holds. `cardType(card)` maps a card to its type (module cards by family, Tinker = `tinker`), `pathOf(data, card)` to its path, and `drawCards(..., path)` filters the weighted pool to that path before picking. GameScene keeps `levelPath` (null until the player picks; a hand queued by the test hook skips the step), and `LevelUpController` exposes `paths()`, `path()` and `choosePath(id)`.
+**Paths (2026-11-21).** `cards.json > paths` lists the level-up paths and the card types each holds. `cardType(card)` maps a card to its type (module cards by family), `pathOf(data, card)` to its path, and `drawCards(..., path)` filters the weighted pool to that path before picking. GameScene keeps `levelPath` (null until the player picks; a hand queued by the test hook skips the step), and `LevelUpController` exposes `paths()`, `path()` and `choosePath(id)`.
+### Damage breakdown (2026-12-09)
+
+Every `EnemySystem.damage` call carries a `DamageSource` (`core/events.ts`): `gun` (a trigger bullet, pierce included), `shard` (a Split Shot child, generation > 0), `ricochet` (a bullet with `Bullet.bounced`, set in `HitResolver.onStop`), `lightning` (`chainLightning`), `burn` and `poison` (status ticks, now dealt as two hits), `ignite` (Ember Shot's burst at max stacks), `burst` (`StatusEffectSystem.burst`: Brimstone, Steam), `grenade` and `powder` (`GameScene.explode`), `other` (debug). GameScene feeds `enemy:damaged` into a `DamageLog` (`systems/damageLog.ts`, pure, reset in `init`); `breakdown()` gives each source's share, biggest first. `ui/damageText.ts > damageLines` turns it into lines for `ResultsData.damage` (results screen) and `BuildSheetData.damage`. Test hook: `run.damage()`.
+
 ### CardDraw algorithm
 
-1. Build candidates from the RunState:
-   - a module card for every element, grey module and fitting (always valid: tiers have no cap, and a full barrel can still fuse or replace). Hybrids are never offered. A module that would fuse with one in the barrel weighs `cards.fusesWithOwnedMult` times more and is marked `fuses`;
-   - a support perk card for each support perk below its max level;
-   - a Core Tier card if below Tier V.
-2. Pick 3 distinct candidates using the type weights in `cards.json` (element, grey, fitting, coreTier, supportPerk, muzzle, mutation, tinker), each split evenly across that type's cards. A Tinker card (random +1 tiers for modules in the barrel, resolved at draw time as slot + module id) joins when the barrel has a module that can go up a tier.
-3. A module card is applied with the slot the player chose: `fusion.place` (place / upgrade / insert / replace).
+1. Build candidates from the RunState (2026-12-09: one rule for every gun part, max level `config.slots.maxLevel`):
+   - a module card for every element and grey module the barrel does not hold (`upgrades: false`), or holds below the max level (`upgrades: true`, weighs `cards.upgradesOwnedMult` times more). A maxed module is not offered;
+   - a hybrid card only for a hybrid the barrel holds below the max level (hybrids are made, never found);
+   - a Mutation card per `mutationOptions` entry (`{ type: 'mutation', hybrid, a, b }`);
+   - muzzle cards like modules (new, or owned below the max level);
+   - a support perk card for each support perk below its last level (the registry checks every perk has `maxLevel` levels).
+2. Pick 3 distinct candidates using the type weights in `cards.json` (element, hybrid, grey, mutation, muzzle, supportPerk), each split evenly across that type's cards. Core Tier is gone (2026-12-09). `openPaths` lists the paths with at least one card; GameScene shows only those, and skips the level-up if none has any.
+3. `applyCard(data, target, card, slot?)`: only a new module or piece (`needsSlot`) needs the slot the player chose (`fusion.place`: place / replace); an upgrade card finds what it upgrades, a Mutation applies directly. On the level-up screen a clicked new card goes to `firstEmpty`; the player picks a slot only when the row is full.
 4. Reroll repeats step 2 and uses one charge from `RunState.rerolls`.
 
 Run stat cards (blessings) are gone (2026-11-22): run stats come from items.
+
+### Fission (2026-11-24, GDD: Fission)
+
+`systems/fission.ts` (pure) holds the rules; `drops.json > fission` holds every number.
+
+- `FissionDropTimer.onKill(timeSec, elite, rng)`: no orb from ordinary kills before `firstSec`; after an orb, none for `minGapSec`, then `killChance` per kill, and the first kill after `maxGapSec` always drops one. Elites always drop one (`eliteDrop`) and restart the gap. Nothing from `untilSec` on. GameScene adds a `fission` pickup to the kill's drops when it returns true.
+- `fissionCandidates(data, { build, support, equipment })`: every owned thing that can go up one step: barrel modules (hybrids included) and fitted muzzle pieces below the max level, support perks taken and below their last level, worn items.
+- `applyFission(data, target, rng, count = rollFissionCount())`: `count` times, picks one candidate uniformly (recomputed each step, so caps hold) and raises it by one. Items go through `extraOnUpgrade` + `applyChoice`, so the extra stat at level 3 and 5 is rolled as a chest upgrade would. Returns `FissionUpgrade[]` (new tier or level per step); empty when nothing can go up, and GameScene then gives `emptyScrap`.
+- GameScene applies it on pickup with no pause, refreshes the stats, shows the banner (`ui/fissionText.ts`), emits `fission:applied`, and logs it in `RunState.fissions` for the build sheet.
+- Test hook: `run.dropFission()` (an orb 1.5 units away, inside the pickup radius) and `run.fissions()`. Training Ground: "Drop Fission orb".
 
 ### Items (2026-11-22, GDD: Gear)
 
@@ -258,7 +279,7 @@ finalStat = baseStat
 finalStat = baseStat + metaBuffBonus(stat) + runBonus(stat);
 ```
 
-Each buff in `buffs.json` and each item stat in `items.json` carries `mode: "add" | "mult"`. Core Tiers apply in `computeWeaponStats`.
+Each buff in `buffs.json` and each item stat in `items.json` carries `mode: "add" | "mult"`. (Core Tier, which applied in `computeWeaponStats`, was removed 2026-12-09.)
 
 Market buffs are read once when GameScene starts. Changing them mid-run is not possible because the Market is only reachable from menus.
 
@@ -268,19 +289,19 @@ Every tunable value is in a JSON file under `public/data`, checked by a zod sche
 
 | File | Holds | Key fields |
 | --- | --- | --- |
-| `config.json` | Global numbers | XP curve (xpBase, xpStep), crit multiplier, map size, invulnerability time, slot unlock levels, boss spawn time |
-| `guns.json` | 3 cores | damage, shotsPerSecond, magSize, reload, spreadDeg, range, bulletSpeed, pellets, trait, tierBonus, barrel (slots, chains, critChamberMult), muzzleSlots, startingSupport |
-| `barrelMods.json` | 21 barrel modules: 4 elements, 6 hybrids, 6 grey, 5 fittings | id, family, colour, element / parents, base + perTier numbers (fittings: left, right) |
-| `muzzles.json` | 7 muzzle pieces, minFanDeg, floors | id, name, colour, base + perLevel stats (bullets, spreadDeg, spreadPct, rangePct, damagePct, fireRatePct, bulletSpeedPct, critChance) |
+| `config.json` | Global numbers | XP curve (xpBase, xpStep), crit multiplier, map size, invulnerability time, dash (distance, duration, cooldown, invulnerable), boss spawn time |
+| `guns.json` | 3 cores | damage, shotsPerSecond, magSize, reload, spreadDeg, range, bulletSpeed, pellets, trait, barrel (slots, critChamberMult), muzzleSlots, startingSupport |
+| `barrelMods.json` | 13 barrel modules: 4 elements, 6 hybrids, 3 grey | id, family, colour, element / parents, base + perTier numbers |
+| `muzzles.json` | 6 muzzle pieces, minFanDeg, floors | id, name, colour, base + perLevel stats (bullets, spreadDeg, spreadPct, rangePct, damagePct, fireRatePct, bulletSpeedPct, critChance) |
 | `supportPerks.json` | 6 support perks (were magazine mods) | id, description, values per level (1–3) |
 | `enemies.json` | 5 enemy types | hp, speed, contactDamage, defence, behaviour, behaviour params, scrapDrop, silverChance |
 | `boss.json` | Devi Chieftain | hp, phases (threshold, attacks, cooldowns), enrageAfter |
 | `timeline.json` | Level 1 schedule | segments (from, to, maxAlive, spawnPerSecond, weights) and events |
-| `cards.json` | Card rules | paths, type weights, Tinker, reroll count |
+| `cards.json` | Card rules | paths, type weights, reroll count |
 | `items.json` | Gear | paper-doll positions, themes (slot, effect, base, perLevel), extra stats, extra-stat levels, legendaries (main stat, passive), chest kinds, salvage, supply chest timing |
 | `buffs.json` | Market buffs | id, stat, mode (add or mult), perLevel, maxLevel, baseCost, costGrowth |
 
-One more file, `drops.json`, holds map drop rates: chance per kill for Kubdari and Hunting Horn, silver chance, scrap size by enemy, crate contents, and when small scrap merges. The map layout lives in `maps/level1.json` (see World, physics and timing).
+One more file, `drops.json`, holds map drop rates: chance per kill for Kubdari and Hunting Horn, silver chance, scrap size by enemy, crate contents, Fission orb timing and upgrade counts, and when small scrap merges. The map layout lives in `maps/level1.json` (see World, physics and timing).
 
 **Example: one barrel mod and one timeline segment**
 
@@ -323,7 +344,7 @@ MetaState is saved as one JSON object in `localStorage` under `svan-and-gun:save
 
 ```typescript
 interface SaveV1 {
-  version: 1;
+  version: 2; // 2 since 2026-11-24 (retired buffs refunded)
   silver: number;
   buffLevels: Record<string, number>;   // buff id -> level
   highScores: HighScoreEntry[];         // max 10, sorted by score desc
@@ -336,7 +357,7 @@ interface HighScoreEntry {
 }
 ```
 
-- **Versioning:** `version` is checked at load; `migrations[from]` upgrades old saves step by step. A save that fails the zod check is backed up under `svan-and-gun:save:broken` and replaced with a fresh one, with a notice on the menu.
+- **Versioning:** `version` is checked at load; `migrations[from]` upgrades old saves step by step. v1 → v2 (2026-11-24) refunds the silver spent on the retired Bullet speed and Reload speed buffs, using their old cost numbers, and drops their levels. A save that fails the zod check is backed up under `svan-and-gun:save:broken` and replaced with a fresh one, with a notice on the menu.
 - **Score:** `kills + 25 × elites + 500 × bossKilled + 2 × secondsSurvived + 1000 × victory`, computed by ScoreSystem from the RunState.
 - **Silver:** silver picked up + `floor(kills / 20)` + 100 on victory + 50 boss drop. Added to the balance before the save is written.
 - **Refund all:** sums the cost of every bought level using the same cost formula, adds it back, and sets all levels to 0.
@@ -365,9 +386,9 @@ Rules are unit tested without Phaser; the running game is checked with Playwrigh
 
 **Unit tests (Vitest), first targets**
 
-- Fusion: tiers add, hybrids, cascade priority, chain gap, replace, no-cap feeding; ModPipeline: fittings, twists, hybrids, loop guard, Twin Shot counts
-- StatusEffectSystem: burn stacking and cap, poison no-stack and single spread, lightning never hits the same enemy twice
-- CardDraw: every offered card is valid, nothing lands in a locked slot, support perks stop at their max (property test over many seeds)
+- Fusion: one max level, upgrades at the owned slot, no duplicates, replace, mutations anywhere, hybrids level up; ModPipeline: strength, twists, hybrids, loop guard; Fission: candidates, caps, counts, drop timer
+- StatusEffectSystem: burn stacking and ignite at the cap (stacks reset, area burst tagged `ignite`, hybrid burns alone never ignite), poison no-stack, Venom's weakening (applies to everything but poison, survives the spread) and single spread, lightning never hits the same enemy twice
+- CardDraw: every offered card is valid, nothing passes the max level, no duplicate modules or pieces (property test over many seeds)
 - Damage formula, XP curve, score, silver, buff cost and refund
 - SaveSystem: round trip, migration, broken-save fallback
 - Data: every JSON file passes its schema (runs in CI)

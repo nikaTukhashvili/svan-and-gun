@@ -1,10 +1,11 @@
 /**
  * Human-readable text for level-up cards and barrel slots. Module descriptions come from the data
- * files, with {param} placeholders filled from the tier's numbers.
+ * files, with {param} placeholders filled from the level's numbers. Every gun part shows its level
+ * the same way: a roman numeral, and "MAX" at config.slots.maxLevel.
  */
 import type { CardPathDef, CardType, GameData, GunDef } from '../data/types';
-import type { Card, ModSlot } from '../systems/build';
-import { hybridOf, maxTier, modDef, tierParams, type FusionEvent } from '../systems/fusion';
+import type { Card, ModSlot, RunBuild } from '../systems/build';
+import { hybridOf, maxLevel, maxTier, modDef, tierParams, type FusionEvent } from '../systems/fusion';
 import type { BarrelLayout } from '../systems/modPipeline';
 import {
   isUpside,
@@ -28,14 +29,12 @@ export interface CardText {
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 export const roman = (n: number): string => ROMAN[n] ?? String(n);
 
-const CORE_COLOR = 0xe0533d;
 const SUPPORT_COLOR = 0x5fc46a;
 export const MUTATION_COLOR = 0xf2d23a;
 const FAMILY_LABEL = {
   element: 'ELEMENT',
   hybrid: 'HYBRID',
   grey: 'BARREL MODULE',
-  fitting: 'FITTING',
 } as const;
 
 export const hexColor = (css: string): number => parseInt(css.slice(1), 16);
@@ -58,45 +57,39 @@ export function modColor(data: GameData, id: string): number {
   return hexColor(modDef(data, id).color);
 }
 
-/** A module's description at a tier (fittings show their percentages). */
+/** A module's description at a level. */
 export function modDescription(data: GameData, id: string, tier = 1): string {
   const def = modDef(data, id);
-  if (def.family === 'fitting') {
-    return def.description.replace(/\{(left|right)\}/g, (_, side: 'left' | 'right') =>
-      pct(Math.abs(def[side])),
-    );
-  }
   return fillTemplate(def.description, tierParams(def, tier) as Record<string, number>);
 }
 
-/** "Ember Shot 3", "Ember Shot MAX", "Plasma" (hybrids are final), "Booster ▶", or "empty". */
+/** Level as shown everywhere for gun parts: "II", or "III MAX" at the max level. */
+export const levelText = (data: GameData, level: number): string =>
+  level >= maxLevel(data) ? `${roman(level)} MAX` : roman(level);
+
+/** "Ember Shot II", "Plasma III MAX", or "empty". */
 export function slotLabel(data: GameData, slot: ModSlot | null): string {
   if (!slot) return 'empty';
-  const def = modDef(data, slot.id);
-  if (def.family === 'fitting' || def.family === 'hybrid') return def.name;
-  return `${def.name} ${slot.tier >= maxTier(data, slot.id) ? 'MAX' : slot.tier}`;
+  return `${modDef(data, slot.id).name} ${levelText(data, slot.tier)}`;
 }
 
-/** Tier text under a module on the level-up screen: "III", "V · MAX", "" for hybrids/fittings. */
+/** Level text under a module on the level-up screen: "II", "III MAX". */
 export function tierText(data: GameData, slot: ModSlot): string {
-  const def = modDef(data, slot.id);
-  if (def.family === 'fitting' || def.family === 'hybrid') return def.family === 'hybrid' ? 'HYBRID' : '';
-  return slot.tier >= maxTier(data, slot.id) ? `${roman(slot.tier)} · MAX` : roman(slot.tier);
+  return levelText(data, Math.min(slot.tier, maxTier(data, slot.id)));
 }
 
-/** How this module card grows, for the card body. */
+/** How this module grows, for the card body. */
 function growthText(data: GameData, modId: string): string {
   const def = modDef(data, modId);
-  if (def.family === 'fitting') return 'Never upgrades. Place it next to the modules it should change.';
-  if (def.family === 'grey') return `Drop it on another ${def.name} to upgrade it.`;
-  const max = roman(data.config.slots.maxElementTier);
+  const max = roman(maxLevel(data));
+  if (def.family !== 'element') return `Its next card upgrades it (max ${max}).`;
   const hybrids = data.barrelMods
     .filter((m) => m.family === 'element' && m.id !== def.id)
     .flatMap((m) => {
       const h = hybridOf(data, def.id, m.id);
       return h ? [modName(data, h)] : [];
     });
-  return `Drop it on another ${def.name} to upgrade it (max ${max}). At ${max}, a Mutation turns it and another maxed element into ${hybrids.join(', ')}.`;
+  return `Its next card upgrades it (max ${max}). At ${max}, a Mutation turns it and another maxed element into ${hybrids.join(', ')}.`;
 }
 
 const MUZZLE_LABEL: Record<MuzzleStatKey, (v: number) => string> = {
@@ -115,7 +108,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 export const muzzleName = (data: GameData, id: string): string => muzzleDef(data, id).name;
 export const muzzleColor = (data: GameData, id: string): number => hexColor(muzzleDef(data, id).color);
 export const muzzleLabel = (data: GameData, s: MuzzleSlot | null): string =>
-  s ? `${muzzleName(data, s.id)} ${roman(s.level)}` : 'empty';
+  s ? `${muzzleName(data, s.id)} ${levelText(data, s.level)}` : 'empty';
 
 /** Upsides and downsides of a set of muzzle numbers, e.g. ["+1 bullet"], ["+8° spread", "−15% range"]. */
 export function muzzleEffects(t: MuzzleTotals): { up: string[]; down: string[] } {
@@ -145,69 +138,67 @@ export function describeMuzzleEvent(data: GameData, ev: MuzzleEvent): string {
   return `Replace ${muzzleLabel(data, ev.old)} with ${muzzleLabel(data, ev.by)}`;
 }
 
-export function describeCard(data: GameData, card: Card): CardText {
+/**
+ * Text for a card. `build` (optional) lets an upgrade card show the level it leads to and its
+ * numbers there; without it, upgrade cards show level-1 numbers.
+ */
+export function describeCard(data: GameData, card: Card, build?: Readonly<RunBuild>): CardText {
+  /** The level an upgrade card leads to (one above the owned one), or null without a build. */
+  const ownedLevel = (id: string, muzzle: boolean): number | null => {
+    const owned = muzzle
+      ? build?.muzzle.find((s) => s?.id === id)?.level
+      : build?.barrel.find((s) => s?.id === id)?.tier;
+    return owned === undefined ? null : owned + 1;
+  };
   switch (card.type) {
     case 'mutation': {
-      const max = roman(data.config.slots.maxElementTier);
+      const def = modDef(data, card.hybrid);
       return {
         label: 'MUTATION',
-        name: 'Mutation',
+        name: def.name,
         body:
-          `Drag onto two different elements side by side, both at tier ${max}: they become their hybrid ` +
-          '(Ember + Thunder = Plasma, Venom + Frost = Frostbite…) and a slot frees up.\n\nHybrids are final.',
-        color: MUTATION_COLOR,
+          `${modName(data, card.a)} ${roman(maxLevel(data))} + ${modName(data, card.b)} ${roman(maxLevel(data))} ` +
+          `become ${def.name} I, and a slot frees up.\n\n${modDescription(data, card.hybrid, 1)}\n\n` +
+          `Its next cards upgrade it (max ${roman(maxLevel(data))}).`,
+        color: hexColor(def.color),
       };
     }
     case 'muzzle': {
       const def = muzzleDef(data, card.muzzleId);
-      const { up, down } = muzzleEffects(muzzleStats(def, 1));
+      const level = card.owned ? (ownedLevel(card.muzzleId, true) ?? 1) : 1;
+      const { up, down } = muzzleEffects(muzzleStats(def, level));
       return {
-        label: `MUZZLE${card.owned ? ' · CAN UPGRADE' : ''}`,
+        label: card.owned ? `MUZZLE · UPGRADE → ${levelText(data, level)}` : 'NEW MUZZLE',
         name: def.name,
         body:
           `▲ ${up.join('\n▲ ')}\n▼ ${down.join('\n▼ ')}\n\n` +
-          'Stacks with your other muzzle pieces. Drop it on the same piece to upgrade it.',
+          `Stacks with your other muzzle pieces. Its next card upgrades it (max ${roman(maxLevel(data))}).`,
         color: hexColor(def.color),
       };
     }
     case 'module': {
       const def = modDef(data, card.modId);
+      const level = card.upgrades ? (ownedLevel(card.modId, false) ?? 1) : 1;
       return {
-        label: `NEW ${FAMILY_LABEL[def.family]}${card.upgrades ? ' · CAN UPGRADE' : ''}`,
+        label: card.upgrades
+          ? `${FAMILY_LABEL[def.family]} · UPGRADE → ${levelText(data, level)}`
+          : `NEW ${FAMILY_LABEL[def.family]}`,
         name: def.name,
-        body: `${modDescription(data, card.modId, 1)}\n\n${growthText(data, card.modId)}`,
+        body: `${modDescription(data, card.modId, level)}\n\n${growthText(data, card.modId)}`,
         color: hexColor(def.color),
-      };
-    }
-    case 'coreTier': {
-      const gunBonus = data.guns[0]!.tierBonus;
-      return {
-        label: `CORE TIER ${roman(card.toTier)}`,
-        name: 'Rework the Core',
-        body: `+${pct(gunBonus.damage)} damage and +${pct(gunBonus.fireRate)} fire rate.`,
-        color: CORE_COLOR,
       };
     }
     case 'supportPerk': {
       const def = data.supportPerks.find((p) => p.id === card.perkId)!;
       const params = def.levels[card.toLevel - 1] as Record<string, number>;
       return {
-        label: `SUPPORT · LEVEL ${card.toLevel}/${def.levels.length}`,
+        label:
+          card.toLevel > 1 ? `MAGAZINE · UPGRADE → ${levelText(data, card.toLevel)}` : 'NEW MAGAZINE WORK',
         name: def.name,
         body: fillTemplate(def.description, params),
         color: SUPPORT_COLOR,
       };
     }
-    case 'randomUpgrade':
-      return {
-        label: 'TINKER',
-        name: "Gunsmith's Whim",
-        body:
-          card.upgrades.length === 1
-            ? 'A random module in your barrel goes up 1 tier.'
-            : `${card.upgrades.length} random +1 tiers for modules in your barrel (the same one can get more than one).`,
-        color: 0x5bc0be,
-      };
   }
 }
 
@@ -219,24 +210,20 @@ export function pathContents(data: GameData, path: CardPathDef): string[] {
   const names = (family: string) => data.barrelMods.filter((m) => m.family === family).map((m) => m.name);
   const line: Record<CardType, () => string> = {
     element: () => `Elements: ${few(names('element'), 4)}`,
-    grey: () => `Barrel modules: ${few(names('grey'))}`,
-    fitting: () => 'Fittings: boost their neighbours',
+    hybrid: () => 'Hybrids you own: upgrades',
+    grey: () => `Barrel modules: ${few(names('grey'), 3)}`,
     muzzle: () => 'Muzzle pieces: trade-offs that stack',
     supportPerk: () => `Magazine work: ${few(data.supportPerks.map((p) => p.name))}`,
-    coreTier: () => 'Core Tier: more damage and fire rate',
-    tinker: () => 'Tinker: random +1 tiers in your barrel',
     mutation: () => 'Mutation: two maxed elements → their hybrid',
   };
   return path.types.map((t) => line[t]());
 }
 
-/** One line for what placing or swapping will do (level-up preview). */
+/** One line for what placing will do (level-up preview). */
 export function describeEvents(data: GameData, events: readonly FusionEvent[]): string {
   const parts: string[] = [];
   for (const ev of events) {
     if (ev.kind === 'place') parts.push(`Place ${slotLabel(data, ev.mod)}`);
-    else if (ev.kind === 'insert') parts.push(`Insert ${slotLabel(data, ev.mod)} (modules slide over)`);
-    else if (ev.kind === 'move') parts.push('Move');
     else if (ev.kind === 'replace')
       parts.push(`Replace ${slotLabel(data, ev.old)} with ${slotLabel(data, ev.by)}`);
     else if (ev.kind === 'upgrade') parts.push(`Upgrade → ${slotLabel(data, ev.result).toUpperCase()}`);
@@ -261,19 +248,19 @@ export const STAT_LABELS: Record<string, string> = {
   scrapGain: 'scrap gain',
 };
 
-/** Tag over a barrel slot: LEFT/RIGHT BARREL, CRIT CHAMBER ×n, or null. */
+/** Tag over a barrel slot: CRIT CHAMBER ×n, or null. */
 export function barrelSlotTag(layout: BarrelLayout, i: number): string | null {
-  const last = i === layout.slots - 1;
-  let tag: string | null = null;
-  if (layout.chains > 1 && i % layout.slotsPerChain === 0) tag = i === 0 ? 'LEFT BARREL' : 'RIGHT BARREL';
-  if (last && layout.critChamberMult > 0) tag = `CRIT CHAMBER ×${layout.critChamberMult}`;
-  return tag;
+  if (i === layout.slots - 1 && layout.critChamberMult > 0) return `CRIT CHAMBER ×${layout.critChamberMult}`;
+  return null;
 }
 
-/** One line describing a gun's barrel twist (gun select, build sheet). */
-export function gunTwistText(gun: GunDef): string {
+/** One line describing what sets a gun apart (gun select). */
+export function gunTwistText(data: GameData, gun: GunDef): string {
   const b = gun.barrel;
-  if (b.chains > 1) return `Two barrels: shots alternate between ${b.chains} halves of ${b.slots / b.chains}`;
+  const perks = Object.keys(gun.startingSupport ?? {}).map(
+    (id) => data.supportPerks.find((p) => p.id === id)?.name ?? id,
+  );
+  if (perks.length > 0) return `Starts with ${perks.join(' and ')}`;
   if (b.critChamberMult > 0) return `Crit chamber: last slot works only on crits, ×${b.critChamberMult}`;
   return `${gun.muzzleSlots} muzzle slots: stack trade-offs on every shot`;
 }

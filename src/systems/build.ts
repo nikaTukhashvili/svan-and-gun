@@ -1,35 +1,36 @@
 /**
- * The gun build for one run: the barrel (fusing modules, GDD: Barrel fusion), the muzzle
- * (GDD: Muzzle) and Core Tier, plus
- * the level-up card draw that changes it. Support perks live on the run; run stats come from
- * items (systems/items.ts), not cards.
+ * The gun build for one run: the barrel (GDD: Barrel) and the muzzle (GDD: Muzzle), plus the
+ * level-up card draw that changes them. Support perks live on the run; run stats come from items
+ * (systems/items.ts), not cards.
  *
- * CardDraw builds the list of VALID cards first and only then picks (TDD: CardDraw algorithm):
- * - module cards are always valid (tiers have no cap; a full barrel can still fuse or replace);
- * - a module that could upgrade one already in the barrel weighs more (cards.upgradesOwnedMult);
- * - Mutation only when two maxed, different elements sit side by side;
- * - Core Tier only below the max tier; a support perk only below its max level;
- * - Tinker only when the barrel has a module that can go up a tier;
- * - muzzle cards are always valid (same piece = upgrade, else fit or replace).
+ * One rule for every gun part: a card for something the player owns upgrades it (+1 level, up to
+ * config.slots.maxLevel); a maxed thing is never offered. CardDraw builds the list of VALID cards
+ * first and only then picks (TDD: CardDraw algorithm):
+ * - element and grey modules: a new one, or an upgrade of the one in the barrel (weighs
+ *   cards.upgradesOwnedMult times more);
+ * - hybrids: only as upgrades of one the barrel holds (they are made by a Mutation);
+ * - Mutation: one card per possible pair of maxed elements, naming its hybrid;
+ * - muzzle pieces: like modules (new, or an upgrade of the fitted one);
+ * - support perks below their last level.
+ *
+ * Random upgrades to what the player owns come from Fission orbs (systems/fission.ts), not cards.
  */
 import type { RNG } from '../core/rng';
 import type { CardType, GameData, GunDef, ModFamily } from '../data/types';
 import {
-  maxTier,
-  moveModule,
+  maxLevel,
   mutate,
-  mutationPairs,
+  mutationOptions,
   place,
   upgradesOwned,
+  ownedIndex,
   type FusionEvent,
-  type Side,
 } from './fusion';
-import { chainOfSlot, layoutOf, type BarrelLayout } from './modPipeline';
 import { placeMuzzle, type MuzzleSlot } from './muzzle';
 
 export interface ModSlot {
   id: string;
-  /** Copies fused in (1 = a fresh module). No cap. */
+  /** Level, 1..config.slots.maxLevel (called tier in code for history). */
   tier: number;
 }
 
@@ -37,24 +38,19 @@ export interface RunBuild {
   barrel: (ModSlot | null)[];
   /** Muzzle slots at the end of the barrel; every fitted piece applies to every shot. */
   muzzle: (MuzzleSlot | null)[];
-  coreTier: number;
 }
 
 /** Support perk id → level taken (1..its number of levels). */
 export type SupportLevels = Record<string, number>;
 
 export type Card =
-  /** A fresh tier-1 module; the player picks the slot (place / fuse / replace). */
-  /** `upgrades`: dropping it on a module already in the barrel would upgrade that one. */
+  /** A module. `upgrades`: the barrel holds it, so the card raises it a level (no slot needed). */
   | { type: 'module'; modId: string; family: ModFamily; upgrades: boolean }
-  /** Mutation: drag onto two maxed, different elements side by side to make their hybrid. */
-  | { type: 'mutation' }
-  | { type: 'coreTier'; toTier: number }
+  /** Mutation: elements `a` and `b` (both maxed) become `hybrid`. */
+  | { type: 'mutation'; hybrid: string; a: string; b: string }
   | { type: 'supportPerk'; perkId: string; toLevel: number }
-  /** A muzzle piece; the player picks the muzzle slot. `owned`: the gun already has one (can upgrade). */
-  | { type: 'muzzle'; muzzleId: string; owned: boolean }
-  /** Tinker: random +1 tiers for modules in the barrel, chosen when drawn (a surprise). */
-  | { type: 'randomUpgrade'; upgrades: { slot: number; modId: string }[] };
+  /** A muzzle piece. `owned`: it is fitted, so the card raises it a level (no slot needed). */
+  | { type: 'muzzle'; muzzleId: string; owned: boolean };
 
 /** What a picked card changes on the run. */
 export interface BuildTarget {
@@ -66,7 +62,6 @@ export function createBuild(barrelSlots = 8, muzzleSlots = 3): RunBuild {
   return {
     barrel: Array.from({ length: barrelSlots }, () => null),
     muzzle: Array.from({ length: muzzleSlots }, () => null),
-    coreTier: 1,
   };
 }
 
@@ -79,47 +74,12 @@ export function startingSupport(gun: GunDef): SupportLevels {
   return { ...(gun.startingSupport ?? {}) };
 }
 
-/**
- * The player level each barrel slot opens at. config.slots.barrelUnlockLevels lists the levels in
- * unlock ORDER (entries past its end use the last one). The order:
- * - a crit chamber (the gun's twist) opens first, so the twist works from the start;
- * - then the halves of a split barrel take turns (left 1, right 1, left 2, right 2, ...), so a
- *   Double Barrel never fires every other shot through a fully locked half.
- */
-export function slotUnlockLevels(data: GameData, layout: BarrelLayout): number[] {
-  const levels = data.config.slots.barrelUnlockLevels;
-  const at = (rank: number) => levels[rank] ?? levels[levels.length - 1] ?? 1;
-  const crit = layout.critChamberMult > 0 ? layout.slots - 1 : -1;
-  const out: number[] = [];
-  for (let i = 0; i < layout.slots; i++) {
-    if (i === crit) {
-      out.push(at(0));
-      continue;
-    }
-    const rank = (i % layout.slotsPerChain) * layout.chains + chainOfSlot(layout, i) + (crit >= 0 ? 1 : 0);
-    out.push(at(rank));
-  }
-  return out;
-}
-
-/** Which barrel slots are open at this player level. */
-export function openSlots(data: GameData, layout: BarrelLayout, level: number): boolean[] {
-  return slotUnlockLevels(data, layout).map((l) => level >= l);
-}
-
-/** Every slot open (Training Ground workbench, tests). */
-export const allOpen = (slots: number): boolean[] => Array.from({ length: slots }, () => true);
-
 /** The card's type for weights and paths (module cards by family). */
 export function cardType(card: Card): CardType {
   switch (card.type) {
     case 'module':
-      if (card.family === 'hybrid') throw new Error('Hybrids are never cards');
       return card.family;
-    case 'randomUpgrade':
-      return 'tinker';
     case 'mutation':
-    case 'coreTier':
     case 'supportPerk':
     case 'muzzle':
       return card.type;
@@ -139,49 +99,53 @@ export function cardKey(c: Card): string {
   switch (c.type) {
     case 'module':
       return `mod:${c.modId}`;
-    case 'coreTier':
-      return 'core';
     case 'supportPerk':
       return `support:${c.perkId}`;
     case 'muzzle':
       return `muzzle:${c.muzzleId}`;
     case 'mutation':
-      return 'mutation';
-    case 'randomUpgrade':
-      return 'tinker';
+      return `mutation:${c.hybrid}`;
   }
 }
 
+/** Does this card need the player to pick a slot? Only a new module or muzzle piece does. */
+export function needsSlot(card: Card): boolean {
+  return (card.type === 'module' && !card.upgrades) || (card.type === 'muzzle' && !card.owned);
+}
+
 /**
- * Every valid module / Core Tier / support perk card, with its weight. typeWeights are per TYPE
- * and shared by that type's cards. Hybrids are never offered: they are only made by a Mutation.
- * `gun` sets the barrel layout (Double Barrel halves) for the Mutation check.
+ * Every valid card, with its weight. typeWeights are per TYPE and shared by that type's cards; a
+ * card that upgrades something owned weighs cards.upgradesOwnedMult times more.
  */
 export function candidateCards(
   data: GameData,
   build: RunBuild,
   support: SupportLevels = {},
-  gun: GunDef | null = null,
 ): [Card, number][] {
   const w = data.cards.typeWeights;
+  const mult = data.cards.upgradesOwnedMult;
+  const max = maxLevel(data);
   const out: [Card, number][] = [];
-  for (const family of ['element', 'grey', 'fitting'] as const) {
-    const defs = data.barrelMods.filter((m) => m.family === family);
-    for (const def of defs) {
+  for (const family of ['element', 'grey', 'hybrid'] as const) {
+    const offers = data.barrelMods.flatMap((def) => {
+      if (def.family !== family) return [];
+      const owned = ownedIndex(build, def.id) >= 0;
       const upgrades = upgradesOwned(data, build, def.id);
-      const weight = (w[family] / defs.length) * (upgrades ? data.cards.upgradesOwnedMult : 1);
-      out.push([{ type: 'module', modId: def.id, family, upgrades }, weight]);
-    }
+      if (owned && !upgrades) return []; // maxed
+      if (family === 'hybrid' && !owned) return []; // hybrids are made, never found
+      return [{ type: 'module' as const, modId: def.id, family, upgrades }];
+    });
+    for (const c of offers) out.push([c, (w[family] / offers.length) * (c.upgrades ? mult : 1)]);
   }
-  if (mutationPairs(data, build, layoutOf(gun, build.barrel.length)).length > 0)
-    out.push([{ type: 'mutation' }, w.mutation]);
-  const pieces = data.muzzles.pieces;
-  for (const m of pieces) {
-    const owned = build.muzzle.some((s) => s?.id === m.id);
-    out.push([{ type: 'muzzle', muzzleId: m.id, owned }, w.muzzle / pieces.length]);
-  }
-  if (build.coreTier < data.config.slots.maxCoreTier)
-    out.push([{ type: 'coreTier', toTier: build.coreTier + 1 }, w.coreTier]);
+  const mutations = mutationOptions(data, build);
+  for (const m of mutations) out.push([{ type: 'mutation', ...m }, w.mutation / mutations.length]);
+
+  const pieces = data.muzzles.pieces.flatMap((m) => {
+    const fitted = build.muzzle.find((s) => s?.id === m.id);
+    if (fitted && fitted.level >= max) return [];
+    return [{ type: 'muzzle' as const, muzzleId: m.id, owned: !!fitted }];
+  });
+  for (const c of pieces) out.push([c, (w.muzzle / pieces.length) * (c.owned ? mult : 1)]);
 
   const perks = data.supportPerks.filter((p) => (support[p.id] ?? 0) < p.levels.length);
   for (const p of perks)
@@ -192,26 +156,10 @@ export function candidateCards(
   return out;
 }
 
-/** Tinker card: random +1 tiers among modules that can still upgrade. Null when there are none. */
-export function rollTinker(data: GameData, build: RunBuild, rng: RNG): Card | null {
-  const pool: { slot: number; modId: string }[] = [];
-  build.barrel.forEach((s, slot) => {
-    if (s && s.tier < maxTier(data, s.id)) pool.push({ slot, modId: s.id });
-  });
-  if (pool.length === 0) return null;
-  // Track the tier each upgrade plans, so the card never promises more than a module's cap.
-  const planned = new Map<number, number>();
-  const upgrades: { slot: number; modId: string }[] = [];
-  for (let i = 0; i < data.cards.randomUpgrade.upgrades; i++) {
-    const room = pool.filter(
-      (p) => (planned.get(p.slot) ?? build.barrel[p.slot]!.tier) < maxTier(data, p.modId),
-    );
-    if (room.length === 0) break;
-    const up = rng.pick(room);
-    planned.set(up.slot, (planned.get(up.slot) ?? build.barrel[up.slot]!.tier) + 1);
-    upgrades.push(up);
-  }
-  return { type: 'randomUpgrade', upgrades };
+/** Paths that have at least one valid card right now (a path with nothing to offer is skipped). */
+export function openPaths(data: GameData, build: RunBuild, support: SupportLevels = {}): string[] {
+  const pool = candidateCards(data, build, support);
+  return data.cards.paths.filter((p) => pool.some(([c]) => pathOf(data, c) === p.id)).map((p) => p.id);
 }
 
 /**
@@ -221,17 +169,12 @@ export function rollTinker(data: GameData, build: RunBuild, rng: RNG): Card | nu
 export function drawCards(
   data: GameData,
   build: RunBuild,
-  /** Player level (kept for callers; cards no longer depend on it). */
-  _level: number,
   rng: RNG,
   support: SupportLevels = {},
   count = data.cards.cardsPerLevelUp,
   path: string | null = null,
-  gun: GunDef | null = null,
 ): Card[] {
-  let pool: [Card, number][] = [...candidateCards(data, build, support, gun)];
-  const tinker = rollTinker(data, build, rng);
-  if (tinker) pool.push([tinker, data.cards.typeWeights.tinker]);
+  let pool: [Card, number][] = [...candidateCards(data, build, support)];
   if (path !== null) pool = pool.filter(([c]) => pathOf(data, c) === path);
 
   const hand: Card[] = [];
@@ -244,50 +187,27 @@ export function drawCards(
 }
 
 /**
- * Apply a picked card. A module card needs `slot` (an open barrel slot; `open` = which slots are
- * unlocked, so an insert never shifts into a locked one). A muzzle card needs `slot` too: the
- * muzzle slot. A Mutation needs the barrel `slot` it was dropped on (`prefer`: which neighbour
- * when both would work). Returns what happened in the barrel step by step; empty for other cards.
+ * Apply a picked card. A new module or muzzle piece needs `slot` (see needsSlot); an upgrade card
+ * finds what it upgrades by itself. Returns what happened in the barrel (empty for other cards).
  */
-export function applyCard(
-  data: GameData,
-  gun: GunDef | null,
-  target: BuildTarget,
-  card: Card,
-  slot?: number,
-  open?: readonly boolean[],
-  prefer: Side = 'right',
-): FusionEvent[] {
+export function applyCard(data: GameData, target: BuildTarget, card: Card, slot?: number): FusionEvent[] {
   const { build } = target;
   switch (card.type) {
     case 'mutation':
-      if (slot === undefined) throw new Error('A Mutation needs a slot');
-      return mutate(data, build, layoutOf(gun, build.barrel.length), slot, prefer);
-    case 'module':
-      if (slot === undefined) throw new Error('A module card needs a slot');
-      return place(data, build, layoutOf(gun, build.barrel.length), slot, { id: card.modId, tier: 1 }, open);
-    case 'muzzle':
-      if (slot === undefined) throw new Error('A muzzle card needs a muzzle slot');
-      placeMuzzle(build.muzzle, slot, card.muzzleId);
+      return mutate(data, build, card);
+    case 'module': {
+      const at = slot ?? ownedIndex(build, card.modId);
+      if (at < 0) throw new Error('A new module card needs a slot');
+      return place(data, build, at, { id: card.modId, tier: 1 });
+    }
+    case 'muzzle': {
+      const at = slot ?? build.muzzle.findIndex((s) => s?.id === card.muzzleId);
+      if (at < 0) throw new Error('A new muzzle card needs a muzzle slot');
+      placeMuzzle(build.muzzle, at, card.muzzleId, maxLevel(data));
       return [];
-    case 'coreTier':
-      build.coreTier = card.toTier;
-      return [];
+    }
     case 'supportPerk':
       target.support[card.perkId] = card.toLevel;
-      return [];
-    case 'randomUpgrade':
-      for (const up of card.upgrades) {
-        // Slots may have moved since the draw (swaps), and a module may have reached its max:
-        // fall back to the same module elsewhere, then to any module that can still upgrade.
-        const ok = (s: ModSlot | null | undefined) => !!s && s.tier < maxTier(data, s.id);
-        let i =
-          build.barrel[up.slot]?.id === up.modId && ok(build.barrel[up.slot])
-            ? up.slot
-            : build.barrel.findIndex((s) => s?.id === up.modId && ok(s));
-        if (i === -1) i = build.barrel.findIndex((s) => ok(s));
-        if (i !== -1) build.barrel[i]!.tier++;
-      }
       return [];
   }
 }
@@ -298,42 +218,14 @@ export function setSlot(build: RunBuild, index: number, slot: ModSlot | null): v
   build.barrel[index] = slot ? { id: slot.id, tier: slot.tier } : null;
 }
 
-/** Drag a module to another slot (free, on the level-up screen): move or swap. Never merges. */
-export function swapSlots(build: RunBuild, a: number, b: number): FusionEvent[] {
-  return moveModule(build, a, b);
-}
-
 /** Is this card a valid offer for this build? For tests. */
 export function isCardValid(
   data: GameData,
   build: RunBuild,
   card: Card,
   support: SupportLevels = {},
-  gun: GunDef | null = null,
 ): boolean {
-  switch (card.type) {
-    case 'mutation':
-      return mutationPairs(data, build, layoutOf(gun, build.barrel.length)).length > 0;
-    case 'module':
-      return data.barrelMods.some((m) => m.id === card.modId && m.family !== 'hybrid');
-    case 'muzzle':
-      return data.muzzles.pieces.some((m) => m.id === card.muzzleId);
-    case 'randomUpgrade': {
-      const planned = new Map<number, number>();
-      return (
-        card.upgrades.length > 0 &&
-        card.upgrades.every((u) => {
-          const s = build.barrel[u.slot];
-          if (s?.id !== u.modId) return false;
-          const tier = planned.get(u.slot) ?? s.tier;
-          planned.set(u.slot, tier + 1);
-          return tier < maxTier(data, s.id);
-        })
-      );
-    }
-    default:
-      return candidateCards(data, build, support).some(
-        ([c]) => cardKey(c) === cardKey(card) && JSON.stringify(c) === JSON.stringify(card),
-      );
-  }
+  return candidateCards(data, build, support).some(
+    ([c]) => cardKey(c) === cardKey(card) && JSON.stringify(c) === JSON.stringify(card),
+  );
 }

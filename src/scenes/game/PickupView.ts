@@ -24,6 +24,8 @@ function textureFor(p: Pickup, drops: DropsDef): string {
       return TextureKeys.huntingHorn;
     case 'chest':
       return chestKindOf(p.value) === 'elite' ? TextureKeys.chestElite : TextureKeys.chestSupply;
+    case 'fission':
+      return TextureKeys.fissionOrb;
   }
 }
 

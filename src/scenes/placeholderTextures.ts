@@ -21,6 +21,7 @@ export const TextureKeys = {
   silver: 'tex:silver',
   kubdari: 'tex:kubdari',
   huntingHorn: 'tex:huntingHorn',
+  fissionOrb: 'tex:fissionOrb',
   chestSupply: 'tex:chest:supply',
   chestElite: 'tex:chest:elite',
   crate: 'tex:crate',
@@ -203,6 +204,21 @@ function generatePickups(scene: Phaser.Scene): void {
     g.fillStyle(0xe23b3b, 1);
     g.fillRect(10.5, 7, 5, 12);
     g.fillRect(7, 10.5, 12, 5);
+  });
+
+  // Fission orb: a glowing core inside a ring of the four element colours.
+  make(scene, TextureKeys.fissionOrb, 26, 26, (g) => {
+    g.fillStyle(0xd78bff, 0.25).fillCircle(13, 13, 12.5); // glow
+    const ring = [0xe0533d, 0xf2d23a, 0x5fc46a, 0x5ab4ff];
+    ring.forEach((color, i) => {
+      const a = (i / ring.length) * Math.PI * 2 - Math.PI / 2;
+      g.lineStyle(3.5, color, 1)
+        .beginPath()
+        .arc(13, 13, 9, a + 0.12, a + Math.PI / 2 - 0.12)
+        .strokePath();
+    });
+    g.fillStyle(0xd78bff, 1).lineStyle(1.5, 0x7a3fb0, 1).fillCircle(13, 13, 5.5).strokeCircle(13, 13, 5.5);
+    g.fillStyle(0xffffff, 0.95).fillCircle(11.3, 11.2, 1.8);
   });
 
   // Hunting horn (pulls in all scrap): a curved horn, growing towards the bell, with bands.

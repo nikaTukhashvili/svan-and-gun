@@ -1,34 +1,31 @@
 /**
- * Barrel rules (revised 2026-11-21): nothing merges by itself; a card dropped on the same module
- * upgrades it (elements cap at maxElementTier); a Mutation turns two maxed, different elements side
- * by side into their hybrid; hybrids are final; moving only moves or swaps.
+ * Barrel rules (revised 2026-12-09): the barrel is a set. One max level for every module; a card
+ * for a module the barrel holds upgrades it wherever it was dropped; a new module goes into an
+ * empty slot or replaces the one it is dropped on; a Mutation turns two maxed, different elements
+ * (anywhere) into their hybrid at level 1, and the hybrid levels up like any module.
  */
 import { describe, expect, it } from 'vitest';
-import { getById } from '../../src/data/registry';
 import type { TieredModDef } from '../../src/data/types';
 import { createBuild, type RunBuild } from '../../src/systems/build';
 import {
-  canMutate,
+  firstEmpty,
   hybridOf,
   maxTier,
   modDef,
-  moveModule,
   mutate,
-  mutationPairs,
+  mutationOptions,
   place,
-  previewMutate,
   previewPlace,
   tierParams,
   upgradesOwned,
 } from '../../src/systems/fusion';
-import { layoutOf } from '../../src/systems/modPipeline';
 import { loadGameData } from '../helpers/loadData';
 
 const data = loadGameData();
-const MAX = data.config.slots.maxElementTier;
+const MAX = data.config.slots.maxLevel;
 const m = (id: string, tier = 1) => ({ id, tier });
 
-/** A plain 8-slot barrel (one chain, no twist) from "id:tier" specs. */
+/** An 8-slot barrel from "id:level" specs. */
 function barrel(specs: (string | null)[], slots = 8): RunBuild {
   const b = createBuild(slots);
   specs.forEach((spec, i) => {
@@ -38,167 +35,130 @@ function barrel(specs: (string | null)[], slots = 8): RunBuild {
   });
   return b;
 }
-const plain = (b: RunBuild) => layoutOf(null, b.barrel.length);
 const show = (b: RunBuild) => b.barrel.map((s) => (s ? `${s.id}:${s.tier}` : null));
 
-describe('tierParams: base + perTier × (tier − 1)', () => {
+describe('tierParams: base + perTier × (level − 1)', () => {
   const def = (id: string) => modDef(data, id) as TieredModDef;
 
-  it('tier 1 is the base; numbers grow per tier', () => {
+  it('level 1 is the base; numbers grow per level', () => {
     const d = def('ember_shot');
     expect(tierParams(d, 1)).toEqual(d.base);
-    const t5 = tierParams(d, 5) as Record<string, number>;
+    const t3 = tierParams(d, 3) as Record<string, number>;
     const base = d.base as Record<string, number>;
     const per = d.perTier as Record<string, number>;
-    expect(t5.maxStacks).toBe(base.maxStacks! + per.maxStacks! * 4);
+    expect(t3.maxStacks).toBe(base.maxStacks! + per.maxStacks! * 2);
   });
 
-  it('count params are whole numbers and never drop below tier 1', () => {
-    for (const tier of [1, 2, 3, 4, 7]) {
-      const p = tierParams(def('twin_shot'), tier) as Record<string, number>;
-      expect(Number.isInteger(p.bullets)).toBe(true);
-      expect(p.bullets).toBeGreaterThanOrEqual(2);
+  it('count params are whole numbers and never drop below level 1', () => {
+    for (const tier of [1, 2, 3]) {
+      const p = tierParams(def('split_shot'), tier) as Record<string, number>;
+      expect(Number.isInteger(p.shards)).toBe(true);
+      expect(p.shards).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it('a hybrid at level 1 is as strong as the old "made at III" hybrid (rebased data)', () => {
+    const p = tierParams(def('plasma'), 1) as Record<string, number>;
+    expect(p.chains).toBe(4);
   });
 });
 
-describe('placing: nothing merges by itself', () => {
-  it('two of the same element side by side stay separate', () => {
+describe('one max level for every module', () => {
+  it('elements, grey modules and hybrids all stop at config.slots.maxLevel', () => {
+    for (const id of ['frost_shot', 'split_shot', 'plasma']) expect(maxTier(data, id)).toBe(MAX);
+  });
+});
+
+describe('placing: the barrel is a set', () => {
+  it('a new module goes into the slot it is dropped on when that slot is empty', () => {
     const b = barrel(['ember_shot']);
-    const ev = place(data, b, plain(b), 1, m('ember_shot'));
+    const ev = place(data, b, 3, m('ricochet'));
     expect(ev.map((e) => e.kind)).toEqual(['place']);
-    expect(show(b).slice(0, 2)).toEqual(['ember_shot:1', 'ember_shot:1']);
+    expect(show(b)[3]).toBe('ricochet:1');
   });
 
-  it('two different elements side by side stay separate (no automatic hybrid)', () => {
-    const b = barrel([`ember_shot:${MAX}`]);
-    place(data, b, plain(b), 1, m('thunder_spark'));
-    expect(show(b).slice(0, 2)).toEqual([`ember_shot:${MAX}`, 'thunder_spark:1']);
-  });
-
-  it('a card dropped ON the same module upgrades it one tier', () => {
-    const b = barrel(['ember_shot:2', 'twin_shot:4']);
-    expect(place(data, b, plain(b), 0, m('ember_shot'))[0]).toMatchObject({
+  it('a card for an owned module upgrades it wherever it is dropped (never a second copy)', () => {
+    const b = barrel(['ember_shot:2', null, 'split_shot']);
+    expect(place(data, b, 5, m('ember_shot'))[0]).toMatchObject({
       kind: 'upgrade',
       at: 0,
       before: m('ember_shot', 2),
       result: m('ember_shot', 3),
     });
-    place(data, b, plain(b), 1, m('twin_shot'));
-    expect(show(b).slice(0, 3)).toEqual(['ember_shot:3', 'twin_shot:5', null]);
+    expect(show(b).filter((s) => s?.startsWith('ember_shot'))).toEqual(['ember_shot:3']);
+    expect(show(b)[5]).toBeNull();
   });
 
-  it('elements stop at the max tier; grey modules have no cap; fittings never upgrade', () => {
-    expect(maxTier(data, 'frost_shot')).toBe(MAX);
-    expect(maxTier(data, 'twin_shot')).toBe(Infinity);
-    expect(maxTier(data, 'brace')).toBe(1);
-    const b = barrel([`ember_shot:${MAX}`, 'brace']);
-    const ev = place(data, b, plain(b), 0, m('ember_shot')); // maxed: inserted as a new one
-    expect(ev[0]!.kind).toBe('insert');
-    expect(show(b).slice(0, 3)).toEqual(['ember_shot:1', `ember_shot:${MAX}`, 'brace:1']);
+  it('a maxed module: its card does nothing', () => {
+    const b = barrel([`ember_shot:${MAX}`]);
+    expect(place(data, b, 2, m('ember_shot'))).toEqual([]);
+    expect(show(b).slice(0, 3)).toEqual([`ember_shot:${MAX}`, null, null]);
   });
 
-  it('on a different module it is inserted and the others slide towards the nearest gap', () => {
-    const b = barrel(['ember_shot', 'twin_shot']);
-    const ev = place(data, b, plain(b), 1, m('ricochet'));
-    expect(ev[0]).toMatchObject({ kind: 'insert', at: 1, gap: 2 });
-    expect(show(b).slice(0, 4)).toEqual(['ember_shot:1', 'ricochet:1', 'twin_shot:1', null]);
+  it('a hybrid levels up like any module', () => {
+    const b = barrel(['plasma:1']);
+    place(data, b, 0, m('plasma'));
+    place(data, b, 0, m('plasma'));
+    expect(show(b)[0]).toBe(`plasma:${MAX}`);
+    expect(place(data, b, 0, m('plasma'))).toEqual([]);
   });
 
-  it('never slides into or across locked slots; a full chain replaces', () => {
-    const open4 = [true, true, true, true, false, false, false, false];
-    const b = barrel([null, 'ember_shot', 'twin_shot', 'ricochet']);
-    place(data, b, plain(b), 2, m('heavy_slug'), open4); // no open gap to the right
-    expect(show(b).slice(0, 5)).toEqual(['ember_shot:1', 'twin_shot:1', 'heavy_slug:1', 'ricochet:1', null]);
-    const full = barrel([
-      'twin_shot',
-      'heavy_slug',
-      'ricochet',
-      'split_shot',
-      'long_rifling',
-      'piercing_bore',
-      'brace',
-      'siphon',
-    ]);
-    const ev = place(data, full, plain(full), 1, m('ricochet'));
-    expect(ev[0]).toMatchObject({ kind: 'replace', at: 1, old: m('heavy_slug'), by: m('ricochet') });
+  it('dropped on a different module, the new one replaces it (no sliding)', () => {
+    const b = barrel(['ember_shot', 'split_shot']);
+    const ev = place(data, b, 1, m('ricochet'));
+    expect(ev[0]).toMatchObject({ kind: 'replace', at: 1, old: m('split_shot'), by: m('ricochet') });
+    expect(show(b).slice(0, 3)).toEqual(['ember_shot:1', 'ricochet:1', null]);
   });
 
-  it('a slide stops at a locked slot even if an open gap lies beyond it (SMG crit chamber)', () => {
-    const open = [true, true, true, false, false, false, true];
-    const b = barrel(['ember_shot', 'twin_shot', 'ricochet', null, null, null, null], 7);
-    const ev = place(data, b, plain(b), 1, m('heavy_slug'), open);
-    expect(ev[0]!.kind).toBe('replace'); // the only gaps are behind a locked slot: no room, it replaces
-    expect(show(b).slice(3, 6)).toEqual([null, null, null]); // nothing moved into the locked slots
+  it('firstEmpty finds where a clicked new card goes', () => {
+    expect(firstEmpty(barrel(['ember_shot', null, 'ricochet']).barrel)).toBe(1);
+    expect(firstEmpty(barrel(Array(8).fill('ricochet')).barrel)).toBe(-1);
   });
 
   it('previewPlace shows the result without changing the build', () => {
     const b = barrel(['ember_shot']);
     const before = JSON.stringify(b);
-    const pv = previewPlace(data, b, plain(b), 0, m('ember_shot'));
+    const pv = previewPlace(data, b, 4, m('ember_shot'));
     expect(JSON.stringify(b)).toBe(before);
     expect(show(pv.build)[0]).toBe('ember_shot:2');
   });
 
-  it('upgradesOwned: a card that could upgrade a module in the barrel', () => {
-    const b = barrel(['twin_shot', `ember_shot:${MAX}`]);
-    expect(upgradesOwned(data, b, 'twin_shot')).toBe(true);
+  it('upgradesOwned: the barrel holds it below the max level', () => {
+    const b = barrel(['split_shot', `ember_shot:${MAX}`]);
+    expect(upgradesOwned(data, b, 'split_shot')).toBe(true);
     expect(upgradesOwned(data, b, 'ember_shot')).toBe(false); // already maxed
     expect(upgradesOwned(data, b, 'venom_shot')).toBe(false);
   });
 });
 
-describe('Mutation: two maxed elements become their hybrid', () => {
+describe('Mutation: two maxed elements, anywhere, become their hybrid', () => {
   it('every pair of different elements has a hybrid; same elements and non-elements do not', () => {
     expect(hybridOf(data, 'ember_shot', 'thunder_spark')).toBe('plasma');
     expect(hybridOf(data, 'frost_shot', 'venom_shot')).toBe('frostbite');
     expect(hybridOf(data, 'ember_shot', 'ember_shot')).toBeNull();
-    expect(hybridOf(data, 'ember_shot', 'twin_shot')).toBeNull();
+    expect(hybridOf(data, 'ember_shot', 'split_shot')).toBeNull();
   });
 
-  it('both must be at the max tier', () => {
-    expect(canMutate(data, m('ember_shot', MAX), m('thunder_spark', MAX))).toBe(true);
-    expect(canMutate(data, m('ember_shot', MAX), m('thunder_spark', MAX - 1))).toBe(false);
-    expect(canMutate(data, m('plasma', MAX), m('venom_shot', MAX))).toBe(false); // hybrids are final
+  it('options: every pair of maxed elements, wherever they sit; not below the max level', () => {
+    const b = barrel([`venom_shot:${MAX}`, 'ricochet', `ember_shot:${MAX}`, null, `frost_shot:${MAX - 1}`]);
+    expect(mutationOptions(data, b)).toEqual([{ hybrid: 'brimstone', a: 'venom_shot', b: 'ember_shot' }]);
   });
 
-  it('dropped on one of the pair: the hybrid takes that slot, the other empties', () => {
-    const b = barrel([`ember_shot:${MAX}`, `thunder_spark:${MAX}`, 'twin_shot']);
-    const ev = mutate(data, b, plain(b), 0);
-    expect(ev[0]).toMatchObject({ kind: 'mutate', at: 0, from: 1, result: m('plasma', MAX) });
-    expect(show(b).slice(0, 3)).toEqual([`plasma:${MAX}`, null, 'twin_shot:1']);
+  it('the hybrid takes the first parent slot at level 1; the other slot empties', () => {
+    const b = barrel([null, `thunder_spark:${MAX}`, 'split_shot', `ember_shot:${MAX}`]);
+    const ev = mutate(data, b, { hybrid: 'plasma', a: 'ember_shot', b: 'thunder_spark' });
+    expect(ev[0]).toMatchObject({ kind: 'mutate', at: 1, from: 3, result: m('plasma', 1) });
+    expect(show(b).slice(0, 4)).toEqual([null, 'plasma:1', 'split_shot:1', null]);
   });
 
-  it('with valid pairs on both sides it takes the preferred side', () => {
-    const b = barrel([`venom_shot:${MAX}`, `ember_shot:${MAX}`, `frost_shot:${MAX}`]);
-    expect(previewMutate(data, b, plain(b), 1, 'left')[0]).toMatchObject({ result: { id: 'brimstone' } });
-    expect(previewMutate(data, b, plain(b), 1, 'right')[0]).toMatchObject({ result: { id: 'steam' } });
-    expect(show(b)[1]).toBe(`ember_shot:${MAX}`); // previews change nothing
+  it('no second copy: a hybrid the barrel already holds is not offered again', () => {
+    const b = barrel(['plasma:1', `ember_shot:${MAX}`, `thunder_spark:${MAX}`]);
+    expect(mutationOptions(data, b)).toEqual([]);
   });
 
   it('nothing to mutate: no events, nothing changes', () => {
     const b = barrel([`ember_shot:${MAX}`, `thunder_spark:${MAX - 1}`]);
-    expect(mutate(data, b, plain(b), 0)).toEqual([]);
-    expect(mutationPairs(data, b, plain(b))).toEqual([]);
-  });
-
-  it('never across the Double Barrel gap', () => {
-    const gun = getById(data.guns, 'double_barrel', 'gun');
-    const b = createBuild(gun.barrel.slots);
-    const half = gun.barrel.slots / gun.barrel.chains;
-    b.barrel[half - 1] = m('ember_shot', MAX);
-    b.barrel[half] = m('thunder_spark', MAX);
-    expect(mutationPairs(data, b, layoutOf(gun, b.barrel.length))).toEqual([]);
-  });
-});
-
-describe('moving', () => {
-  it('into an empty slot it moves; onto a module they swap; nothing merges', () => {
-    const b = barrel(['ember_shot', 'twin_shot', 'ember_shot']);
-    moveModule(b, 0, 5);
-    expect(show(b)[5]).toBe('ember_shot:1');
-    moveModule(b, 5, 1); // swap with Twin, now next to the other Ember
-    expect(show(b).slice(0, 3)).toEqual([null, 'ember_shot:1', 'ember_shot:1']);
-    expect(show(b)[5]).toBe('twin_shot:1');
+    expect(mutate(data, b, { hybrid: 'plasma', a: 'ember_shot', b: 'thunder_spark' })).toEqual([]);
+    expect(show(b).slice(0, 2)).toEqual([`ember_shot:${MAX}`, `thunder_spark:${MAX - 1}`]);
   });
 });

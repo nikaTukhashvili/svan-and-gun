@@ -5,29 +5,24 @@
     {
       "id": "gods",
       "name": "Favor of the Gods",
-      "description": "Elements, and Mutations that turn two maxed elements into their hybrid.",
+      "description": "What happens on a hit: elements, hybrids, barrel modules, and Mutations that turn two maxed elements into their hybrid.",
       "color": "#f2d23a",
-      "types": ["element", "mutation"]
+      "types": ["element", "hybrid", "grey", "mutation"]
     },
     {
       "id": "gunsmith",
       "name": "Gunsmith",
-      "description": "Barrel modules, fittings, muzzle pieces, magazine work and Core Tier.",
+      "description": "The shape of the shot and how the gun handles: muzzle pieces and magazine work.",
       "color": "#b8c4d6",
-      "types": ["grey", "fitting", "muzzle", "supportPerk", "coreTier", "tinker"]
+      "types": ["muzzle", "supportPerk"]
     }
   ],
-  "randomUpgrade": {
-    "upgrades": 2
-  },
   "typeWeights": {
     "element": 3,
-    "grey": 3,
-    "fitting": 1.5,
-    "coreTier": 1.5,
+    "hybrid": 3,
+    "grey": 2,
     "supportPerk": 2,
     "muzzle": 2,
-    "tinker": 1,
     "mutation": 4
   },
   "upgradesOwnedMult": 3
