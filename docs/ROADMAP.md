@@ -10,13 +10,13 @@ What we are working on, what comes next, and what is parked. What already change
 |---|---|
 | Phase | **1: Free Roam demo**, built and in playtesting (Gate 1 not passed yet) |
 | Live build | https://nikatukhashvili.github.io/svan-and-gun/ (deploys from `main`) |
-| Working branch | `declutter-fission` (declutter + Fission orbs + fittings removed + dash + one-barrel Double Barrel + all slots open + one upgrade rule + damage breakdown and 6-slot barrels + element rework, not merged yet) |
+| Working branch | `visual-polish` (from `declutter-fission`, visual polish plan) · `declutter-fission` (declutter + Fission orbs + fittings removed + dash + one-barrel Double Barrel + all slots open + one upgrade rule + damage breakdown and 6-slot barrels + element rework, not merged yet) |
 | Tests | 286 unit · e2e specs pass one file at a time |
-| Last updated | 2026-12-09 |
+| Last updated | 2026-12-10 |
 
 ## Now
 
-Nothing in progress: the Next items wait on the user's balance work and playtest.
+- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations (shadows, particles, "Reduce effects"), V1 the valley, V2 creatures, V3 combat VFX, V4 boss moments. Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
 
 ## Next: close Phase 1
 
