@@ -10,7 +10,7 @@ What we are working on, what comes next, and what is parked. What already change
 |---|---|
 | Phase | **1: Free Roam demo**, built and in playtesting (Gate 1 not passed yet) |
 | Live build | https://nikatukhashvili.github.io/svan-and-gun/ (deploys from `main`) |
-| Working branch | `visual-polish` (from `declutter-fission`, visual polish plan) · `declutter-fission` (declutter + Fission orbs + fittings removed + dash + one-barrel Double Barrel + all slots open + one upgrade rule + damage breakdown and 6-slot barrels + element rework, not merged yet) |
+| Working branch | `visual-polish` (merged to `main` 2026-12-10 with `declutter-fission`, live for friends' playtest; V3 and V4 still to do) |
 | Tests | 294 unit · e2e specs pass one file at a time |
 | Last updated | 2026-12-10 |
 
@@ -20,7 +20,7 @@ What we are working on, what comes next, and what is parked. What already change
 
 ## Next: close Phase 1
 
-- [ ] **Playtest the declutter and Fission orbs** (branch `declutter-fission`): do the orbs feel like a jackpot, is about one a minute right (`drops.json > fission`), and is the barrel still interesting with 3 grey modules and no fittings? Does the dash feel good (distance, 2.5 s cooldown, does it make the game too easy; `config.json > dash`), With one max level (III) and no Core Tier: do runs still feel like they grow, do late level-ups run dry, and are the guns strong enough late on? Do Ember (ignite) and Venom (weakening) now feel different, and is the new element look readable in a big crowd without too much clutter? Then merge to `main`.
+- [ ] **Playtest the declutter, Fission orbs and visual polish** (live on `main` since 2026-12-10; friends are testing): do the orbs feel like a jackpot, is about one a minute right (`drops.json > fission`), and is the barrel still interesting with 3 grey modules and no fittings? Does the dash feel good (distance, 2.5 s cooldown, does it make the game too easy; `config.json > dash`), With one max level (III) and no Core Tier: do runs still feel like they grow, do late level-ups run dry, and are the guns strong enough late on? Do Ember (ignite) and Venom (weakening) now feel different, and is the new element look readable in a big crowd without too much clutter? Does the valley run smoothly on phones?
 - [ ] **Balance pass** (was T36). First-guess numbers to tune in the Training Ground and in playtests:
   - Ember's ignite (24 dmg, 2.5 units, every 5 stacks) and Venom's weakening (+15%) in `barrelMods.json`
   - hybrids now level I–III, rebased from their old tier-III numbers (`barrelMods.json`), muzzle pieces (`muzzles.json`)

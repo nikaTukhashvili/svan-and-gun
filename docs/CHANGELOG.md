@@ -12,6 +12,12 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+Nothing yet.
+
+## 2026-12-10
+
+Merged to `main` (branches `declutter-fission` and `visual-polish`) so friends can playtest the live build.
+
 ### Visual polish V1: the autumn valley
 
 The background, decided with the user: autumn dusk, procedural.
