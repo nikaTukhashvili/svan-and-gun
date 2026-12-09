@@ -84,6 +84,7 @@ import { getSave } from './meta';
 import { bindMusicKeys, startMusic } from './audio/Music';
 import { SFX_NAMES, sfxFor, type Sfx, type SfxName } from './audio/Sfx';
 import { DamageNumbers } from './game/DamageNumbers';
+import { Ambience } from './game/Ambience';
 import { Particles, REDUCED_INTENSITY } from './fx/Particles';
 import { SHADOW_WIDTH, TextureKeys } from './placeholderTextures';
 import { metaBonuses } from '../systems/market';
@@ -151,6 +152,7 @@ export class GameScene extends Phaser.Scene {
   private bulletView!: BulletView;
   private enemyView!: EnemyView;
   private particles!: Particles;
+  private ambience!: Ambience;
   private playerShadow!: Phaser.GameObjects.Image;
   private projectileView!: ProjectileView;
   private effects!: EffectsLayer;
@@ -275,6 +277,9 @@ export class GameScene extends Phaser.Scene {
     cam.setBounds(0, 0, this.arena.width, this.arena.height);
     cam.startFollow(this.player, true, 0.12, 0.12);
     cam.centerOn(this.player.x, this.player.y);
+    // Visual polish V1: leaves, mist, vignette, and light that turns to dusk as the boss nears.
+    const bossAt = d.timeline.events.find((ev) => ev.type === 'boss')?.at ?? 0;
+    this.ambience = new Ambience(this, bossAt, () => !getSave(this).state.settings.reduceEffects);
 
     const settings = getSave(this).state.settings;
     this.controls = new Controls(this, d.config.touch, settings);
@@ -604,6 +609,7 @@ export class GameScene extends Phaser.Scene {
       this.enemies.enemies,
     );
     this.player.setBlinking(this.health.invulnerable, time);
+    this.ambience.update(this.run.timeSec, dt);
     this.playerShadow.setPosition(this.player.x, this.player.y + this.playerRadius * 0.75);
     this.cursor.draw(this.weapon, this.cursorPoint());
     this.numbers.update(dt);

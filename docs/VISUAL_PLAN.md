@@ -39,13 +39,14 @@ Each stage is one or a few commits on `visual-polish`, playable on its own.
 - [x] "Reduce effects" in Settings (save field with a default, so old saves load), read by the particle helper. Screen shake keeps its own switch
 - [x] Decided: visual constants stay in the scene files (they are not gameplay numbers); no `visuals.json`
 
-### V1 · Background: the valley
+### V1 · Background: the valley — done 2026-12-10, see the changelog
 
-- [ ] **Ground:** replace the grid with a ground texture built at boot: golden-ochre grass with darker patches, dirt paths and stone, from layered noise blobs. Low contrast, a few large tiles so it doesn't look repeated
-- [ ] **Decals** scattered with the cosmetic RNG and baked into a few large textures (no per-frame cost): dry leaves, pebbles, dry grass tufts, a few late flowers, old ruts. Kept away from obstacles
-- [ ] **Map edge:** cliffs, rocks and pines instead of a black line; darker beyond the bounds so the playfield edge is obvious
-- [ ] **Obstacles get silhouettes** (generated per kind and size): the **Svan tower** (tall stone tower, battlements, slit windows; the landmark), houses (stone walls, slate roof), the church (pitched roof, cross), rocks (faceted, lit from the top-left), fences (posts and rails). Collision shapes stay the same
-- [ ] **Ambience:** falling leaves, a faint low mist layer, a soft vignette. Dusk grading over the run (the light warms and darkens as the boss nears; the timeline drives it)
+- [x] **Ground:** a seamless autumn grass tile (patches, blade strokes) replaces the grid
+- [x] **Large patches and dirt paths** winding out from the tower to every side, and **decals** (fallen leaves, pebbles, dry tufts, late flowers) kept off obstacles. The flat layers are **baked once into one half-resolution texture** per map (one image to draw); tufts and flowers stay crisp sprites
+- [x] **Map edge:** a darkening rim with boulders and pines standing half outside the map (the camera never shows past the bounds)
+- [x] **Obstacles get silhouettes:** the Svan tower (pyramid slate roof, battlements), stone houses (gabled slate roofs, chimneys), the church (red roof, dome, cross), faceted mossy rocks, wooden fences; each casts a shadow by its height. Collision shapes unchanged
+- [x] **Ambience:** falling leaves, low drifting mist (both off with "Reduce effects"), a soft vignette, and light that goes from gold to a rosy dusk as the boss nears
+- Performance: 60 FPS (the cap) with 60 enemies on an RTX 3070 laptop GPU. Headless Chromium without a GPU drops to ~12–15 FPS (it was ~40): full-screen layers are expensive without a GPU. Still to check on a phone
 
 ### V2 · Enemies and the Svan: creatures, not shapes — done 2026-12-10 (done before V1, at the user's request), see the changelog
 

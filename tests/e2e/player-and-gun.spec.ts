@@ -89,13 +89,14 @@ test('Double Barrel empties both barrels, then reloads automatically', async ({ 
   const aim = await gamePoint(page, 1100, 360);
   await page.mouse.move(aim.x, aim.y);
   await page.mouse.down();
-  await page.waitForTimeout(700);
+  // Wait on game state, not wall time: on a slow (software-rendered) browser the game clock runs
+  // behind real time.
+  await page.waitForFunction(() => window.__svan!.run!.state().ammo === 0, null, { timeout: 5000 });
   await page.mouse.up();
   const s = await runState(page);
   expect(s.ammo).toBe(0);
   expect(s.reloading).toBe(true);
-  await page.waitForTimeout(1900); // 1.6 s reload
-  expect((await runState(page)).ammo).toBe(2);
+  await page.waitForFunction(() => window.__svan!.run!.state().ammo === 2, null, { timeout: 8000 }); // 1.6 s reload
 });
 
 test('R reloads a partly used magazine', async ({ page }) => {
@@ -108,7 +109,7 @@ test('R reloads a partly used magazine', async ({ page }) => {
   expect((await runState(page)).ammo).toBeLessThan(30);
   await page.keyboard.press('r');
   expect((await runState(page)).reloading).toBe(true);
-  await page.waitForTimeout(2100); // 1.8 s reload
+  await page.waitForFunction(() => !window.__svan!.run!.state().reloading, null, { timeout: 8000 }); // 1.8 s reload
   const s = await runState(page);
   expect(s.reloading).toBe(false);
   expect(s.ammo).toBe(30);

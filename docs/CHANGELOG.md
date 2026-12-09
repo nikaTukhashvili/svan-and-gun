@@ -12,6 +12,16 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Visual polish V1: the autumn valley
+
+The background, decided with the user: autumn dusk, procedural.
+- **Ground:** dry autumn grass with soft lighter, darker and rusty patches instead of the dark green grid; dirt paths wind out from the Svan tower to every side of the map; fallen leaves, pebbles, dry grass tufts and a few late flowers, never on an obstacle. The same map always looks the same (seeded by the map id).
+- **Buildings and rocks are drawn:** the Svan tower with its pyramid slate roof and battlements, stone houses with gabled slate roofs and chimneys, the church with its red roof, dome and cross, mossy faceted rocks, wooden fences. Each casts a shadow by its height (the tower's is longest). Collision is unchanged.
+- **The edge of the map:** the ground darkens toward it, with boulders and pines standing half outside.
+- **Mood:** falling leaves and low drifting mist (both off with "Reduce effects"), a soft vignette, and light that goes from late-afternoon gold to a rosy dusk as the boss nears.
+- **Performance:** flat layers are baked once into one half-resolution texture (hundreds of overlapping soft sprites cost too much). 60 FPS (the cap) with 60 enemies on a laptop GPU; headless Chromium without a GPU drops from ~40 to ~12–15 FPS. Not checked on a phone yet.
+- Tests: new `valley.test.ts` (scatter repeatable and off obstacles, winding paths, border points, the dusk light curve). Three e2e tests waited fixed wall-clock times, and failed once the slower software renderer let the game clock fall behind real time: the reload tests (`player-and-gun.spec.ts`) now wait on game state, and the scrap/chest test (`upgrades.spec.ts`) has a longer deadline.
+
 ### Visual polish V2: creatures and the Svan
 
 The user asked for the enemies next (before the V1 valley) and for the hero. All drawn in code at boot; Phase 2 art can replace each texture.

@@ -235,7 +235,8 @@ test('kills drop scrap that flies to the player; an elite drops a chest of gear'
   });
   // Scrap and the chest land inside the pickup radius and are collected: the level-up from the
   // scrap and the chest's gear choice (its own screen), in whichever order they are picked up.
-  const deadline = Date.now() + 6_000;
+  // Generous: on a software-rendered browser the game clock runs behind real time.
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const s = await runState(page);
     if (s.itemsTaken >= 1 && s.level >= 2 && !s.levelUpOpen && !s.chestOpen) break;
