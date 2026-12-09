@@ -41,8 +41,20 @@ const DENSITY = { patches: 0.45, leaves: 3.4, tufts: 2.2, pebbles: 0.8, flowers:
 const PATH_STEP = 26;
 const PINE_STEP = 76;
 
-/** The baked ground is drawn at this share of full resolution (soft things survive it). */
-const BAKE = 0.5;
+/**
+ * The baked ground is one texture, so it is drawn at the largest share of full resolution that
+ * fits the GPU's (and phones' usual) texture limit: 0.8 for the 160x90 map. It was 0.5, which
+ * blurred the grass, leaves and pebbles.
+ */
+const MAX_BAKE_PX = 4096;
+
+function bakeScale(scene: Phaser.Scene, width: number, height: number): number {
+  const renderer = scene.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+  const limit = Math.min(MAX_BAKE_PX, renderer.getMaxTextureSize?.() ?? MAX_BAKE_PX);
+  const raw = Math.min(1, limit / Math.max(width, height));
+  // Whole pixels per grass tile, so the stamped tiles meet without seams.
+  return Math.floor(GROUND_TILE * raw) / GROUND_TILE;
+}
 const BAKED_KEY = 'tex:bg:baked';
 /** Off-screen culling of the static decoration: grid cell size and the margin around the view (px). */
 const CULL_CELL = 512;
@@ -81,11 +93,12 @@ export function buildArena(scene: Phaser.Scene, map: MapDef): Arena {
   // `?lite` (tests without a GPU) leaves the ground out: the background colour shows instead.
   const bakedKey = `${BAKED_KEY}:${map.id}`;
   if (!liteRender) {
-    if (!scene.textures.exists(bakedKey)) bakeGround(scene, bakedKey, map, width, height, area, free);
+    const bake = bakeScale(scene, width, height);
+    if (!scene.textures.exists(bakedKey)) bakeGround(scene, bakedKey, map, width, height, area, free, bake);
     scene.add
       .image(0, 0, bakedKey)
       .setOrigin(0)
-      .setScale(1 / BAKE)
+      .setScale(1 / bake)
       .setDepth(Depth.ground);
   }
 
@@ -174,7 +187,7 @@ export function buildArena(scene: Phaser.Scene, map: MapDef): Arena {
   return { width, height, walls, field, decor };
 }
 
-/** Bake the flat ground layers into one dynamic texture at BAKE resolution (once per map). */
+/** Bake the flat ground layers into one dynamic texture at `bake` resolution (once per map). */
 function bakeGround(
   scene: Phaser.Scene,
   key: string,
@@ -183,22 +196,23 @@ function bakeGround(
   height: number,
   area: number,
   free: (pad: number) => (x: number, y: number) => boolean,
+  bake: number,
 ): void {
   const rng = cosmeticRng(seedOf(map.id));
-  const dt = scene.textures.addDynamicTexture(key, Math.ceil(width * BAKE), Math.ceil(height * BAKE))!;
+  const dt = scene.textures.addDynamicTexture(key, Math.ceil(width * bake), Math.ceil(height * bake))!;
   const stamp = (tex: string, p: Point, scale: number, tint: number, alpha = 1) =>
-    dt.stamp(tex, undefined, p.x * BAKE, p.y * BAKE, {
-      scale: scale * BAKE,
+    dt.stamp(tex, undefined, p.x * bake, p.y * bake, {
+      scale: scale * bake,
       tint,
       alpha,
       rotation: rng.range(0, Math.PI * 2),
     });
 
   // Grass: the seamless tile, stamped edge to edge.
-  const tile = GROUND_TILE * BAKE;
-  for (let x = 0; x < width * BAKE; x += tile)
-    for (let y = 0; y < height * BAKE; y += tile)
-      dt.stamp(ValleyKeys.ground, undefined, x, y, { scale: BAKE, originX: 0, originY: 0 });
+  const tile = GROUND_TILE * bake;
+  for (let x = 0; x < width * bake; x += tile)
+    for (let y = 0; y < height * bake; y += tile)
+      dt.stamp(ValleyKeys.ground, undefined, x, y, { scale: bake, originX: 0, originY: 0 });
 
   // Large soft patches break up the tile's repeat.
   const patchTones = [Autumn.grassLight, Autumn.grassDark, Autumn.rust, Autumn.dirt];
@@ -235,7 +249,7 @@ function bakeGround(
 
   // The rim darkens towards the map's edge.
   for (let i = 0; i < 6; i++) {
-    const w = (10 + i * 10) * BAKE;
+    const w = (10 + i * 10) * bake;
     const band = (x: number, y: number, bw: number, bh: number) =>
       dt.stamp(ValleyKeys.pixel, undefined, x, y, {
         originX: 0,
@@ -245,10 +259,10 @@ function bakeGround(
         tint: 0x16100a,
         alpha: 0.07,
       });
-    band(0, 0, width * BAKE, w);
-    band(0, height * BAKE - w, width * BAKE, w);
-    band(0, 0, w, height * BAKE);
-    band(width * BAKE - w, 0, w, height * BAKE);
+    band(0, 0, width * bake, w);
+    band(0, height * bake - w, width * bake, w);
+    band(0, 0, w, height * bake);
+    band(width * bake - w, 0, w, height * bake);
   }
   dt.render();
 }

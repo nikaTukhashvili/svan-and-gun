@@ -33,6 +33,11 @@ export const GROUND_TILE = 512;
 export const PIXEL = 4;
 export const VIGNETTE_W = 640;
 export const VIGNETTE_H = 360;
+/**
+ * The vignette's darkness: clear inside `inner` (share of the corner distance), then fading to
+ * `edgeAlpha` in the corners. Lightened 2026-12-10 (the user found it a little strong).
+ */
+const VIGNETTE = { color: 0x120a06, inner: 0.55, edgeAlpha: 0.38 };
 
 /** Autumn palette. */
 export const Autumn = {
@@ -151,21 +156,27 @@ export function generateValleyTextures(scene: Phaser.Scene, rng: RNG): void {
     g.fillStyle(0x7d776e, 1).fillEllipse(26, 22, 30, 20);
     g.fillStyle(0x5c6a3a, 0.7).fillEllipse(38, 36, 16, 8);
   });
-  // Vignette: transparent middle, dark warm edges (drawn small, stretched over the screen).
-  make(scene, ValleyKeys.vignette, VIGNETTE_W, VIGNETTE_H, (g) => {
-    const steps = 22;
-    for (let i = 0; i < steps; i++) {
-      const k = i / steps;
-      const w = VIGNETTE_W * (1.45 - k * 0.55);
-      const h = VIGNETTE_H * (1.45 - k * 0.55);
-      g.lineStyle(VIGNETTE_H * 0.06, 0x120a06, 0.06 + (1 - k) * 0.025).strokeEllipse(
-        VIGNETTE_W / 2,
-        VIGNETTE_H / 2,
-        w,
-        h,
-      );
-    }
-  });
+  // Vignette: transparent middle, dark warm edges (drawn small, stretched over the screen). A
+  // smooth radial gradient on a canvas: stacked stroked ellipses showed as soft rings.
+  if (!scene.textures.exists(ValleyKeys.vignette)) {
+    const tex = scene.textures.createCanvas(ValleyKeys.vignette, VIGNETTE_W, VIGNETTE_H)!;
+    const ctx = tex.getContext();
+    // A circle squashed to the screen's shape: scale y, then draw in the scaled space.
+    const r = Math.hypot(VIGNETTE_W, VIGNETTE_H) / 2;
+    const squash = VIGNETTE_H / VIGNETTE_W;
+    ctx.save();
+    ctx.translate(VIGNETTE_W / 2, VIGNETTE_H / 2);
+    ctx.scale(1, squash);
+    const grad = ctx.createRadialGradient(0, 0, r * VIGNETTE.inner, 0, 0, r);
+    const [cr, cg, cb] = [(VIGNETTE.color >> 16) & 255, (VIGNETTE.color >> 8) & 255, VIGNETTE.color & 255];
+    grad.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
+    grad.addColorStop(0.6, `rgba(${cr},${cg},${cb},${VIGNETTE.edgeAlpha * 0.45})`);
+    grad.addColorStop(1, `rgba(${cr},${cg},${cb},${VIGNETTE.edgeAlpha})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(-VIGNETTE_W / 2, -VIGNETTE_H / 2 / squash, VIGNETTE_W, VIGNETTE_H / squash);
+    ctx.restore();
+    tex.refresh();
+  }
 }
 
 /** The texture for one map obstacle, at its size in px (`w`, `h` for rects; `r` for circles). */

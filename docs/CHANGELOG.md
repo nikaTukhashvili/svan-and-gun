@@ -12,6 +12,15 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Look: sharper ground, smoother and lighter vignette
+
+The user saw blur in the valley. Two causes: the baked ground was drawn at half resolution and stretched 2x (grass, fallen leaves and pebbles came out muddy), and the vignette was 22 stacked ellipse strokes at 640x360, which showed as soft rings over the whole screen.
+
+- The ground bakes at the largest scale one texture allows (4096 px, or the GPU's limit if lower), snapped to whole pixels per grass tile: 0.8 for the 160x90 map (was 0.5). Texture memory ~9 MB to ~38 MB; the frame cost is the same (still one full-screen image).
+- The vignette is a smooth radial gradient on a canvas, clear in the middle and lighter at the edges (asked by the user); its numbers are `VIGNETTE` in `scenes/art/valley.ts`.
+- The large soft patches are soft by design and unchanged.
+- Tests: 300 unit; visuals and smoke e2e specs pass.
+
 ### Performance: off-screen map decoration is no longer drawn
 
 A frame profile (`tests/perf/profile.spec.ts`, local only) showed the game is light on a real GPU (2–5 ms a frame with 120 enemies), but on weak hardware (measured in software rendering) about 45% of the frame went to ~1,000 static decoration sprites (tufts, flowers, the pine and boulder rim, obstacles and their shadows) with only ~60 of them on screen: Phaser draws every visible object, on screen or not.
