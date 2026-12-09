@@ -12,6 +12,17 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Visual polish V2: creatures and the Svan
+
+The user asked for the enemies next (before the V1 valley) and for the hero. All drawn in code at boot; Phase 2 art can replace each texture.
+- **Creatures from the folklore**, each built around its old shape and colour so they still read at a glance: the Kaji Imp (horns, bat wings, tail, toothy grin), Ali (a hooded hag seen from above, hair streaming behind, claws ahead), Ochopintre (a goat-legged forest spirit with curved horns, hooves and the horn on its chest), Rokapi (a hooded caster with a glowing staff), the Devi Brute (a three-headed giant) and the boss, the Devi Chieftain (five heads, a crown and a club).
+- **The Svan:** the hero now looks like one: a round grey Svan felt cap with its dark cross, a beard, a chokha with cartridge holders (gazyri) and a dagger, and a rifle that turns with the aim instead of a grey bar. He faces where he aims and sways while walking.
+- **Life:** creatures bob and squash, waddle while walking, face the way they go, squash when hit, and grow out of a puff of dust when they spawn. Elites wear a turning gold crown ring.
+- **Deaths show what killed them:** ice shards when frozen, embers and ash when burning, a green splash when poisoned, otherwise debris in the creature's colour; bigger for elites and the boss.
+- **Attack warnings:** Ochopintre's charge and Ali's dash paint their lane on the ground during the wind-up, filling as the attack nears; a Rokapi about to cast glows with a turning sigil.
+- Code: `scenes/art/creatures.ts` (new), `enemy:killed` gains `status`. Deviation from the plan: no ground crack under spawns yet (it belongs with the V1 ground), and no elite trait icon.
+- Tests: `enemies.test.ts` (the kill event's status, frozen > burning > poisoned); e2e `visuals.spec.ts` spawns every creature and the boss without errors (screenshots for review).
+
 ### Visual polish V0: shadows, particles, "Reduce effects"
 
 First stage of the visual polish plan ([VISUAL_PLAN.md](VISUAL_PLAN.md), branch `visual-polish`; decided with the user: autumn dusk, procedural, juicy by default with an off switch).

@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import type { GameData } from '../data/types';
 import { u } from '../core/math';
+import { CREATURES, drawRifle, shade, SVAN, type CreatureArt } from './art/creatures';
 
 type Shape = 'circle' | 'square' | 'triangle' | 'diamond' | 'hexagon';
 type G = Phaser.GameObjects.Graphics;
@@ -28,6 +29,7 @@ export const TextureKeys = {
   powderBarrel: 'tex:powderBarrel',
   boss: 'tex:boss',
   eliteRing: 'tex:eliteRing',
+  rifle: 'tex:rifle',
   /** Soft ground shadow (an ellipse that fades out), scaled per thing. */
   shadow: 'tex:shadow',
   /** Particles: a soft dot and a hard chip. */
@@ -43,12 +45,6 @@ export const FACING_SHAPES: ReadonlySet<string> = new Set(['triangle', 'diamond'
 export const ELITE_RING_RADIUS = 32;
 
 const hex = (css: string): number => parseInt(css.slice(1), 16);
-
-/** Scale a colour's channels: below 1 darkens, above 1 lightens. */
-const shade = (color: number, f = 0.55): number => {
-  const ch = (s: number) => Math.min(255, Math.round(((color >> s) & 0xff) * f));
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-};
 
 function polygon(cx: number, cy: number, r: number, sides: number, rotation: number): Phaser.Math.Vector2[] {
   const pts: Phaser.Math.Vector2[] = [];
@@ -146,6 +142,16 @@ function makeBody(
       g.fillStyle(0xb03a2e, 0.9).fillCircle(c, c, r * 0.22);
     }
   });
+}
+
+/** Rifle size: length as a multiple of the player's radius, and height (px). */
+export const RIFLE_LENGTH_K = 2.6;
+const RIFLE_HEIGHT = 10;
+
+/** A creature or the hero from art/creatures.ts, centred in its texture. */
+function makeCreature(scene: Phaser.Scene, key: string, art: CreatureArt, r: number, color: number): void {
+  const size = Math.ceil(r * art.sizeK);
+  make(scene, key, size, size, (g) => art.draw(g, size / 2, r, color));
 }
 
 /** Plain shape (bullets, projectiles). */
@@ -321,9 +327,12 @@ function generateFx(scene: Phaser.Scene): void {
 }
 
 export function generatePlaceholderTextures(scene: Phaser.Scene, data: GameData): void {
-  // The Svan (the gun barrel is drawn on top by Player).
+  // The Svan and his rifle (Player turns the rifle to the aim).
   const pr = u(data.config.player.radius);
-  makeBody(scene, TextureKeys.player, 'circle', pr, 0x3d8bfd, 3, 'none', 0x1c4a8c);
+  makeCreature(scene, TextureKeys.player, SVAN, pr, 0);
+  make(scene, TextureKeys.rifle, RIFLE_LENGTH_K * pr, RIFLE_HEIGHT, (g) =>
+    drawRifle(g, RIFLE_LENGTH_K * pr, RIFLE_HEIGHT),
+  );
   makeShape(scene, TextureKeys.bullet, 'circle', 4, 0xffe066);
   makeShape(scene, TextureKeys.enemyProjectile, 'diamond', 6, 0xb455ff);
 
@@ -332,12 +341,33 @@ export function generatePlaceholderTextures(scene: Phaser.Scene, data: GameData)
   generateProps(scene);
 
   make(scene, TextureKeys.eliteRing, ELITE_RING_RADIUS * 2 + 4, ELITE_RING_RADIUS * 2 + 4, (g) => {
-    // Gold outline for elites; scaled to each elite's radius at runtime.
-    g.lineStyle(4, 0xf2b632, 1).strokeCircle(ELITE_RING_RADIUS + 2, ELITE_RING_RADIUS + 2, ELITE_RING_RADIUS);
+    // Gold crown ring for elites: arcs with spikes, so its turning shows. Scaled per elite at runtime.
+    const c = ELITE_RING_RADIUS + 2;
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2;
+      const a1 = a0 + (Math.PI * 2) / n - 0.25;
+      g.lineStyle(4, 0xf2b632, 1)
+        .beginPath()
+        .arc(c, c, ELITE_RING_RADIUS - 2, a0, a1)
+        .strokePath();
+      const am = a0 + 0.1;
+      g.fillStyle(0xffd86b, 1).fillTriangle(
+        c + Math.cos(am - 0.12) * (ELITE_RING_RADIUS - 4),
+        c + Math.sin(am - 0.12) * (ELITE_RING_RADIUS - 4),
+        c + Math.cos(am + 0.12) * (ELITE_RING_RADIUS - 4),
+        c + Math.sin(am + 0.12) * (ELITE_RING_RADIUS - 4),
+        c + Math.cos(am) * (ELITE_RING_RADIUS + 2),
+        c + Math.sin(am) * (ELITE_RING_RADIUS + 2),
+      );
+    }
   });
 
   for (const e of data.enemies) {
-    makeBody(scene, TextureKeys.enemy(e.id), e.visual.shape, u(e.radius), hex(e.visual.color), 2, 'eyes');
+    const art = CREATURES[e.id];
+    if (art) makeCreature(scene, TextureKeys.enemy(e.id), art, u(e.radius), hex(e.visual.color));
+    else
+      makeBody(scene, TextureKeys.enemy(e.id), e.visual.shape, u(e.radius), hex(e.visual.color), 2, 'eyes');
   }
   // Training Ground dummies are drawn through EnemyView like any enemy, with a target mark.
   for (const dm of data.playground.dummies) {
@@ -351,13 +381,17 @@ export function generatePlaceholderTextures(scene: Phaser.Scene, data: GameData)
       'target',
     );
   }
-  makeBody(
-    scene,
-    TextureKeys.boss,
-    data.boss.visual.shape,
-    u(data.boss.radius),
-    hex(data.boss.visual.color),
-    4,
-    'eyes',
-  );
+  const bossArt = CREATURES[data.boss.id];
+  if (bossArt)
+    makeCreature(scene, TextureKeys.boss, bossArt, u(data.boss.radius), hex(data.boss.visual.color));
+  else
+    makeBody(
+      scene,
+      TextureKeys.boss,
+      data.boss.visual.shape,
+      u(data.boss.radius),
+      hex(data.boss.visual.color),
+      4,
+      'eyes',
+    );
 }

@@ -10,7 +10,7 @@
  * Pure: positions are world pixels; the scene draws enemy i with sprite i.
  */
 import type { EventBus } from '../core/eventBus';
-import type { DamageSource, GameEvents } from '../core/events';
+import type { DamageSource, DeathStatus, GameEvents } from '../core/events';
 import { segmentCircle } from '../core/geometry';
 import { u } from '../core/math';
 import type { RNG } from '../core/rng';
@@ -372,9 +372,18 @@ export class EnemySystem {
       const b = this.opts.config.enemies.elite.deathBurst;
       this.bursts.push({ x: e.x, y: e.y, timeLeft: b.delaySec, radius: u(b.radius), damage: b.damage });
     }
+    const deathStatus: DeathStatus =
+      e.frozenTime > 0 ? 'frozen' : e.burnStacks > 0 ? 'burning' : e.poisonTime > 0 ? 'poisoned' : null;
     this.onKill?.(e); // before release, while statuses are still readable (poison spread)
     this.release(e);
-    this.opts.bus.emit('enemy:killed', { type: e.def.id, elite: e.elite, x: e.x, y: e.y, byStatus });
+    this.opts.bus.emit('enemy:killed', {
+      type: e.def.id,
+      elite: e.elite,
+      x: e.x,
+      y: e.y,
+      byStatus,
+      status: deathStatus,
+    });
   }
 
   /** Called with each enemy as it dies, before its slot is freed. */

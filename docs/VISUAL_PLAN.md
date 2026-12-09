@@ -47,15 +47,16 @@ Each stage is one or a few commits on `visual-polish`, playable on its own.
 - [ ] **Obstacles get silhouettes** (generated per kind and size): the **Svan tower** (tall stone tower, battlements, slit windows; the landmark), houses (stone walls, slate roof), the church (pitched roof, cross), rocks (faceted, lit from the top-left), fences (posts and rails). Collision shapes stay the same
 - [ ] **Ambience:** falling leaves, a faint low mist layer, a soft vignette. Dusk grading over the run (the light warms and darkens as the boss nears; the timeline drives it)
 
-### V2 · Enemies: creatures, not shapes
+### V2 · Enemies and the Svan: creatures, not shapes — done 2026-12-10 (done before V1, at the user's request), see the changelog
 
-- [ ] **Silhouettes per type**, each still built around its shape so it reads at a glance: Kaji Imp (small horned imp), Ali (hooded hag, triangle), Ochopintre (goat-legged forest spirit, diamond), Rokapi (robed caster with a staff glow, hexagon), Devi Brute (hulking ogre, square). Outline plus two-tone shading
-- [ ] **Idle life:** bob or waddle from the clock and uid; squash and stretch on hit and on landing a charge; face the direction they move
-- [ ] **Hit reaction:** a short white flash (kept), a small knock-squash, and sparks from the side the bullet came from
-- [ ] **Spawn-in:** the creature climbs out of a small dark crack with dust (fits the story: the crack in the mountains). Needs a "spawned" hook from the spawn code
-- [ ] **Death:** pop into debris in its colour with a puff; elites burst bigger; status deaths (frozen = ice shards, burning = ash, poisoned = green splash)
-- [ ] **Telegraphs:** Ochopintre shows a charge lane on the ground before it charges; Rokapi shows a glowing sigil while casting; the elite death burst keeps its danger circle, made clearer
-- [ ] **Elites:** an animated aura and a trait icon instead of a plain ring
+- [x] **Silhouettes per type** (`scenes/art/creatures.ts`), each built around its old shape and colour: Kaji Imp (horns, bat wings, tail, grin), Ali (hooded hag from above, trailing hair, claws), Ochopintre (goat-legged spirit from above: curved horns, hooves, the chest horn), Rokapi (robed, hooded caster with a glowing staff), Devi Brute (three-headed giant). Boss Devi Chieftain: five heads, a crown, a club
+- [x] **The Svan** (the hero): Svan felt cap with its dark cross, beard, chokha with gazyri and a dagger; holds a rifle that turns with the aim; faces his aim and sways while walking
+- [x] **Idle life:** bob and squash, waddle while walking, mirrored to face their way (top-down ones turn)
+- [x] **Hit reaction:** the white flash plus a squash
+- [x] **Spawn-in:** creatures grow out of a dust puff (no crack decal yet: V1 ground first)
+- [x] **Death:** debris in its colour; frozen = ice shards, burning = embers and ash, poisoned = green splash; bigger for elites and the boss (`enemy:killed` now carries `status`)
+- [x] **Telegraphs:** Ochopintre's charge and Ali's dash paint their lane during the wind-up; a Rokapi about to cast glows with a turning sigil
+- [x] **Elites:** a turning, pulsing gold crown ring (trait icon left for later)
 
 ### V3 · Combat VFX: heavier hits
 

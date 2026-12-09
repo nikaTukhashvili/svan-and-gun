@@ -22,6 +22,9 @@ export type DamageSource =
   | 'powder'
   | 'other';
 
+/** What an enemy was suffering from when it died (the death effect shows it). */
+export type DeathStatus = 'frozen' | 'burning' | 'poisoned' | null;
+
 export interface GameEvents {
   'player:damaged': { amount: number; hpLeft: number };
   'player:levelUp': { level: number };
@@ -47,7 +50,15 @@ export interface GameEvents {
     byStatus: boolean;
     source: DamageSource;
   };
-  'enemy:killed': { type: string; elite: boolean; x: number; y: number; byStatus: boolean };
+  'enemy:killed': {
+    type: string;
+    elite: boolean;
+    x: number;
+    y: number;
+    byStatus: boolean;
+    /** Its strongest status when it died (frozen > burning > poisoned), for the death effect. */
+    status: DeathStatus;
+  };
   'timeline:event': { type: string; at: number };
   'boss:spawned': { phase: number; hpLeft: number };
   'boss:phase': { phase: number; hpLeft: number };

@@ -1,4 +1,7 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
+import { u } from '../../core/math';
+
+const Vec2 = Phaser.Math.Vector2;
 import type { DeathBurst, Enemy } from '../../systems/enemies';
 import type { Boulder, ShockRing } from '../../systems/boss';
 import type { LightningArc } from '../../systems/status';
@@ -89,6 +92,7 @@ export class EffectsLayer {
     const g = this.g;
     g.clear();
 
+    this.drawTelegraphs(g, timeMs, enemies);
     this.drawStatuses(g, timeMs, enemies);
 
     if (boss) {
@@ -158,6 +162,48 @@ export class EffectsLayer {
       }
       const k = f.timeLeft / f.duration;
       g.fillStyle(f.color, 0.6 * k).fillCircle(f.x, f.y, f.radius * (1.1 - 0.3 * k));
+    }
+  }
+
+  /**
+   * Attack warnings (visual polish V2): Ochopintre's charge and Ali's dash paint their lane on the
+   * ground during the wind-up, filling as the attack nears; a Rokapi about to cast glows with a
+   * turning sigil at its feet. Lane lengths come from each enemy's behaviour data.
+   */
+  private drawTelegraphs(g: Phaser.GameObjects.Graphics, timeMs: number, enemies: readonly Enemy[]): void {
+    const SIGIL_SEC = 0.7;
+    for (const e of enemies) {
+      if (!e.active || e.frozenTime > 0) continue;
+      const b = e.def.behaviour;
+      if (e.state === 'windup' && (b.type === 'charge' || b.type === 'flank')) {
+        const len = b.type === 'charge' ? u(b.chargeSpeed * b.chargeMaxSec) : u(b.dashSpeed * b.dashSec);
+        const k = Math.max(0, Math.min(1, 1 - e.stateTime / b.windupSec));
+        const w = e.radius * 1.6;
+        const nx = -e.dirY;
+        const ny = e.dirX;
+        const lane = (l: number) => [
+          new Vec2(e.x + nx * w * 0.5, e.y + ny * w * 0.5),
+          new Vec2(e.x + e.dirX * l + nx * w * 0.5, e.y + e.dirY * l + ny * w * 0.5),
+          new Vec2(e.x + e.dirX * l - nx * w * 0.5, e.y + e.dirY * l - ny * w * 0.5),
+          new Vec2(e.x - nx * w * 0.5, e.y - ny * w * 0.5),
+        ];
+        g.fillStyle(0xe0533d, 0.12).fillPoints(lane(len), true);
+        g.fillStyle(0xe0533d, 0.3).fillPoints(lane(len * k), true);
+        g.lineStyle(2, 0xff7a5a, 0.7).strokePoints(lane(len), true);
+      } else if (b.type === 'caster' && e.castCooldown > 0 && e.castCooldown < SIGIL_SEC) {
+        const k = 1 - e.castCooldown / SIGIL_SEC;
+        const r = e.radius * (1.1 + 0.5 * k);
+        const spin = timeMs / 300;
+        g.lineStyle(2, 0x9cff6a, 0.4 + 0.5 * k).strokeCircle(e.x, e.y + e.radius * 0.4, r);
+        for (let i = 0; i < 6; i++) {
+          const a = spin + (i / 6) * Math.PI * 2;
+          g.fillStyle(0xc8ff9a, 0.4 + 0.6 * k).fillCircle(
+            e.x + Math.cos(a) * r,
+            e.y + e.radius * 0.4 + Math.sin(a) * r * 0.5,
+            2 + k * 1.5,
+          );
+        }
+      }
     }
   }
 

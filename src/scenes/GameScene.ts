@@ -328,7 +328,10 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.rubbleGroup);
 
     this.pickupView = new PickupView(this, this.pickups, this.destructibles, d.drops);
-    this.enemyView = new EnemyView(this, this.enemies);
+    this.particles = new Particles(this, () =>
+      getSave(this).state.settings.reduceEffects ? REDUCED_INTENSITY : 1,
+    );
+    this.enemyView = new EnemyView(this, this.enemies, this.particles);
     this.bulletView = new BulletView(this, this.bullets);
     this.projectileView = new ProjectileView(this, this.projectiles);
     this.effects = new EffectsLayer(this);
@@ -350,15 +353,33 @@ export class GameScene extends Phaser.Scene {
       if (!byStatus) this.sfx.play(crit ? 'crit' : 'hit');
     });
     this.bus.on('enemy:killed', () => this.sfx.play('kill'));
-    // Visual polish V0: a death puff in the enemy's colour (V2 replaces it with proper deaths).
-    this.particles = new Particles(this, () =>
-      getSave(this).state.settings.reduceEffects ? REDUCED_INTENSITY : 1,
-    );
+    // Deaths (visual polish V2): debris in the creature's colour, or what killed it: ice shards
+    // when frozen, embers and ash when burning, a green splash when poisoned. Bigger for elites
+    // and the boss.
     const enemyColors = new Map(d.enemies.map((e) => [e.id, parseInt(e.visual.color.slice(1), 16)]));
-    this.bus.on('enemy:killed', ({ type, elite, x, y }) => {
+    enemyColors.set(d.boss.id, parseInt(d.boss.visual.color.slice(1), 16));
+    this.bus.on('enemy:killed', ({ type, elite, x, y, status }) => {
+      const big = type === d.boss.id ? 4 : elite ? 2 : 1;
       const color = enemyColors.get(type) ?? 0xb8b2a7;
-      this.particles.burst('puff', x, y, elite ? 10 : 5, color);
-      this.particles.burst('debris', x, y, elite ? 14 : 7, color);
+      const p = this.particles;
+      switch (status) {
+        case 'frozen':
+          p.burst('debris', x, y, 10 * big, 0xbfe8ff);
+          p.burst('spark', x, y, 6 * big, 0xffffff);
+          break;
+        case 'burning':
+          p.burst('ember', x, y, 10 * big, 0xff8a3d);
+          p.burst('puff', x, y, 5 * big, 0x3a3230);
+          p.burst('debris', x, y, 4 * big, color);
+          break;
+        case 'poisoned':
+          p.burst('puff', x, y, 7 * big, 0x6fdc5a);
+          p.burst('debris', x, y, 6 * big, 0x3f9c35);
+          break;
+        default:
+          p.burst('puff', x, y, 5 * big, color);
+          p.burst('debris', x, y, 7 * big, color);
+      }
     });
     this.bus.on('player:damaged', () => this.sfx.play('hurt'));
     this.bus.on('player:dashed', () => this.sfx.play('dash'));
@@ -464,6 +485,7 @@ export class GameScene extends Phaser.Scene {
       this.player.leaveAfterimage();
     } else this.player.move(input.moveX, input.moveY, u(this.stats.moveSpeed) * this.slow.multiplier);
     this.player.aim(input.aimAngle);
+    this.player.animate(this.time.now, this.player.body.velocity.lengthSq() > 100);
     this.player.setSlowed(this.slow.multiplier < 1);
 
     // Spawns

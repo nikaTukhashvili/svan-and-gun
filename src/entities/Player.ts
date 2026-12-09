@@ -2,10 +2,14 @@ import Phaser from 'phaser';
 import { Depth } from '../scenes/depth';
 import { TextureKeys } from '../scenes/placeholderTextures';
 
-/** The Svan: an Arcade circle body that collides with obstacles, plus a barrel showing his aim. */
+/**
+ * The Svan: an Arcade circle body that collides with obstacles, drawn as the hero (art/creatures.ts)
+ * holding a rifle that shows his aim. He faces his aim, and sways a little while walking.
+ */
 export class Player extends Phaser.Physics.Arcade.Image {
   declare body: Phaser.Physics.Arcade.Body;
-  private readonly barrel: Phaser.GameObjects.Rectangle;
+  private readonly barrel: Phaser.GameObjects.Image;
+  private readonly radiusPx: number;
 
   constructor(scene: Phaser.Scene, x: number, y: number, radiusPx: number) {
     super(scene, x, y, TextureKeys.player);
@@ -18,11 +22,12 @@ export class Player extends Phaser.Physics.Arcade.Image {
     this.setCollideWorldBounds(true);
     this.setDepth(Depth.player);
 
+    this.radiusPx = radiusPx;
+    // Held at the grip, a little in front of his chest.
     this.barrel = scene.add
-      .rectangle(x, y, radiusPx * 2.3, 8, 0x2b3038)
-      .setStrokeStyle(2, 0xd8dce2)
-      .setOrigin(0, 0.5)
-      .setDepth(Depth.player - 1);
+      .image(x, y, TextureKeys.rifle)
+      .setOrigin(0.12, 0.5)
+      .setDepth(Depth.player + 1);
   }
 
   /** dx, dy: normalised direction; speed in px/s. */
@@ -35,7 +40,19 @@ export class Player extends Phaser.Physics.Arcade.Image {
   }
 
   aim(angle: number): void {
-    this.barrel.setPosition(this.x, this.y).setRotation(angle);
+    const left = Math.cos(angle) < 0;
+    this.setFlipX(left);
+    // Never upside down; in front of him when aiming down, behind him when aiming up.
+    this.barrel
+      .setPosition(this.x, this.y + this.radiusPx * 0.25)
+      .setRotation(angle)
+      .setFlipY(left)
+      .setDepth(Math.sin(angle) > -0.2 ? Depth.player + 1 : Depth.player - 1);
+  }
+
+  /** Walk sway (cosmetic): a small side-to-side tilt while moving. */
+  animate(timeMs: number, moving: boolean): void {
+    this.setRotation(moving ? Math.sin(timeMs / 85) * 0.08 : 0);
   }
 
   /** Blink while invulnerable after a hit. */
@@ -49,6 +66,7 @@ export class Player extends Phaser.Physics.Arcade.Image {
   leaveAfterimage(): void {
     const ghost = this.scene.add
       .image(this.x, this.y, TextureKeys.player)
+      .setFlipX(this.flipX)
       .setAlpha(0.45)
       .setTint(0x9fd8ff)
       .setDepth(Depth.player - 2);

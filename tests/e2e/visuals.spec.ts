@@ -32,3 +32,31 @@ test('kills burst into particles; "Reduce effects" emits about half as many', as
   expect(reduced).toBeLessThan(full);
   expect(errors).toEqual([]);
 });
+
+test('every creature and the boss spawn with their art, without errors', async ({ page }) => {
+  const errors = trackErrors(page);
+  await startRun(page, 'long_gun');
+  await page.evaluate(() => {
+    const run = window.__svan!.run!;
+    run.setGodMode(true);
+    run.killAll();
+    run.spawnEnemies('kaji', 3, { radius: 3 });
+    run.spawnEnemies('ali', 3, { radius: 4.5 });
+    run.spawnEnemies('ochopintre', 3, { radius: 6 });
+    run.spawnEnemies('rokapi', 3, { radius: 7.5 });
+    run.spawnEnemies('devi_brute', 2, { radius: 9, elite: true });
+  });
+  await page.waitForTimeout(600); // spawn-in finished, creatures moving
+  await page.screenshot({ path: test.info().outputPath('creatures.png') });
+  const types = await page.evaluate(() => window.__svan!.run!.enemies().map((e) => e.type));
+  for (const t of ['kaji', 'ali', 'ochopintre', 'rokapi', 'devi_brute']) expect(types).toContain(t);
+
+  await page.evaluate(() => {
+    window.__svan!.run!.killAll();
+    window.__svan!.run!.spawnBoss();
+  });
+  await page.waitForFunction(() => window.__svan!.run!.boss() !== null);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: test.info().outputPath('boss.png') });
+  expect(errors).toEqual([]);
+});

@@ -54,7 +54,7 @@ To make that true in practice, files in `systems/` and `core/` never `import Pha
 | `weapon:fired` / `weapon:reload` / `weapon:reloaded` | `{ammo, magSize}` | WeaponSystem | HUD, magazine mods (reload = started, reloaded = magazine full) |
 | `mod:applied` | `{modId, slot, tier, fused}` | Level-up pick | HUD slot icons, fusion feedback |
 | `enemy:damaged` | `{uid, x, y, amount, crit, byStatus, source}` | EnemySystem.damage | damage numbers, hit sound, DPS meter, DamageLog |
-| `enemy:killed` | `{type, elite, x, y, byStatus}` | Enemy / StatusEffectSystem | DropSystem, ScoreSystem, poison spread, Scavenger |
+| `enemy:killed` | `{type, elite, x, y, byStatus, status}` | Enemy / StatusEffectSystem | DropSystem, ScoreSystem, poison spread, Scavenger |
 | `timeline:event` | `{type, at}` | SpawnDirector | HUD warnings, audio |
 | `boss:spawned` / `boss:phase` / `boss:dead` | `{phase, hpLeft}` | Boss | HUD boss bar, camera |
 | `pickup:collected` | `{kind, value}` | DropSystem | HUD, ProgressionSystem |
@@ -128,6 +128,7 @@ The GDD gives sizes and speeds in units. In code, 1 unit = 32 px, so the player'
 - Phase 1 uses one handwritten `maps/level1.json`: map size, player start, tower position, and a list of obstacle rectangles and circles. There is no tile editor yet; Tiled can replace this later without changing the systems.
 - Placeholder art is made at boot with `Graphics.generateTexture()` (coloured circles and squares per entity type), so no image files are needed.
 - Visual polish (docs/VISUAL_PLAN.md, 2026-12-10) stays procedural and lives in `src/scenes` only. `scenes/fx/Particles.ts`: one pooled emitter per kind (spark, puff, debris, ember); `burst(kind, x, y, count, tint)` emits `count × intensity`, where intensity is 1, or 0.5 with `settings.reduceEffects`, read on every burst. `scenes/fx/cosmeticRng.ts`: a seeded RNG for looks, never the run's RNG, so effects cannot shift a run. Soft shadows: one `tex:shadow` ellipse, pooled per enemy, pickup and prop at `Depth.shadows` (between ground and obstacles); obstacles cast an offset shape. Visual constants (colours, counts, offsets) stay in the scene files, not `public/data`. Test hooks: `run.state().particlesEmitted`, `meta.setSettings(patch)`.
+- Creatures (V2): `scenes/art/creatures.ts` holds one `CreatureArt` per enemy id (and the boss), drawn into the enemy texture at boot; ids without art fall back to the plain shape with eyes. `SVAN` is the player texture and `drawRifle` the rifle (`tex:rifle`, an image the Player turns with the aim). `EnemyView` adds idle bob and squash, waddle, hit squash, mirroring and a spawn-in grow with a dust puff (it gets the `Particles`). `EffectsLayer.drawTelegraphs` paints charge and dash lanes during `windup` (length from the behaviour data) and a Rokapi cast sigil in the last 0.7 s of `castCooldown`. `enemy:killed` carries `status` (`frozen` > `burning` > `poisoned` > null, read before release) for the death effect.
 
 ### Collision matrix (Arcade Physics)
 
