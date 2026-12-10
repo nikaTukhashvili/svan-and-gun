@@ -19,6 +19,14 @@ The user saw blur in the valley. Two causes: the baked ground was drawn at half 
 - The ground bakes at the largest scale one texture allows (4096 px, or the GPU's limit if lower), snapped to whole pixels per grass tile: 0.8 for the 160x90 map (was 0.5). Texture memory ~9 MB to ~38 MB; the frame cost is the same (still one full-screen image).
 - The vignette is a smooth radial gradient on a canvas, clear in the middle and lighter at the edges (asked by the user); its numbers are `VIGNETTE` in `scenes/art/valley.ts`.
 - The large soft patches are soft by design and unchanged.
+
+### Fixes from the ultrareview of visual-polish
+
+- Vignette radius was measured before the vertical squash, so the corners were solid dark and the clear middle was ~45% of the corner distance, not the documented 55%. Now `r = W / sqrt 2` in the squashed space; the vignette is lighter, as intended.
+- Decor culling in `update()` uses the camera's scroll, not `worldView` (empty until the first render), so the first frame of a run no longer hides the decor around the player.
+- `CellCuller.add()` after an `update()` now hides the shown range, so the next update cannot leave old items visible for good. Unit test added.
+- Playwright's per-test budget is 90 s on CI and with `E2E_NO_GPU` (30 s otherwise), so the widened per-wait timeouts can actually be used.
+- `tests/perf/profile.spec.ts` is skipped unless `PROFILE=1`, so `npm run test:perf` stays a quick FPS gate.
 - Tests: 300 unit; visuals and smoke e2e specs pass.
 
 ### Performance: off-screen map decoration is no longer drawn

@@ -49,7 +49,9 @@ export class CellCuller<T extends Cullable = Cullable> {
         list.push(item);
       }
     item.setVisible(false);
-    this.shown = null; // the next update redraws everything
+    // Hide what is shown now, so the next update starts from nothing and redraws everything.
+    if (this.shown) this.each(this.shown, (it) => it.setVisible(false));
+    this.shown = null;
   }
 
   /** Show what touches the view, hide the rest. Cheap when the view stays inside the same cells. */

@@ -3,11 +3,14 @@
  * Splits every frame into update (scene logic, physics) and render (draw submission plus GPU,
  * forced with gl.finish), then hides one group of objects at a time and measures again.
  *
- * Local only: `npx playwright test tests/perf/profile.spec.ts --project=perf --headed`
+ * Local only, and skipped unless PROFILE=1 so `npm run test:perf` stays a quick FPS gate:
+ * `PROFILE=1 npx playwright test tests/perf/profile.spec.ts --project=perf --headed`
  * (or headless with E2E_NO_GPU-like software rendering, which is what CI sees).
  */
 import { test, type Page } from '@playwright/test';
 import { gamePoint, startRun } from '../e2e/helpers';
+
+test.skip(!process.env.PROFILE, 'diagnostic only: set PROFILE=1 to run');
 
 interface Sample {
   fps: number;

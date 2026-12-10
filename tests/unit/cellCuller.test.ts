@@ -73,4 +73,14 @@ describe('CellCuller', () => {
     culler.update(view(0, 0));
     expect(a.calls).toBe(calls);
   });
+  it('an add after an update still lets the next update hide the old range', () => {
+    const culler = new CellCuller<Item>(1000, 100, 0);
+    const old = new Item();
+    culler.add(old, at(50, 50));
+    culler.update(view(0, 0));
+    expect(old.visible).toBe(true);
+    culler.add(new Item(), at(850, 850));
+    culler.update(view(800, 800));
+    expect(old.visible).toBe(false);
+  });
 });

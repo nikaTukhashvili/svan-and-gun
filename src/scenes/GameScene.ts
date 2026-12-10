@@ -457,8 +457,10 @@ export class GameScene extends Phaser.Scene {
     const py = this.player.y;
     const input = this.controls.read(px, py);
     this.lastAim = input.aimAngle;
-    // Show only the decoration near the camera (last frame's view; the margin covers the step).
-    this.arena.decor.update(this.cameras.main.worldView);
+    // Show only the decoration near the camera (last frame's scroll; the margin covers the step).
+    // Built from scroll, not worldView, which is only filled in by the first render.
+    const cam = this.cameras.main;
+    this.arena.decor.update({ x: cam.scrollX, y: cam.scrollY, width: cam.width, height: cam.height });
 
     if (this.ended) {
       this.cursor.draw(this.weapon, this.cursorPoint());

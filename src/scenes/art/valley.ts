@@ -161,8 +161,9 @@ export function generateValleyTextures(scene: Phaser.Scene, rng: RNG): void {
   if (!scene.textures.exists(ValleyKeys.vignette)) {
     const tex = scene.textures.createCanvas(ValleyKeys.vignette, VIGNETTE_W, VIGNETTE_H)!;
     const ctx = tex.getContext();
-    // A circle squashed to the screen's shape: scale y, then draw in the scaled space.
-    const r = Math.hypot(VIGNETTE_W, VIGNETTE_H) / 2;
+    // A circle squashed to the screen's shape: scale y, then draw in the scaled space. There the
+    // screen is a W x W square, so the corner distance (r) is W / sqrt 2.
+    const r = VIGNETTE_W / Math.SQRT2;
     const squash = VIGNETTE_H / VIGNETTE_W;
     ctx.save();
     ctx.translate(VIGNETTE_W / 2, VIGNETTE_H / 2);
