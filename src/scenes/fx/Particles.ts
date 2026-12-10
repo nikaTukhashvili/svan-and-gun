@@ -77,11 +77,13 @@ export class Particles {
     scene: Phaser.Scene,
     /** 0..1: 1 = full effects; REDUCED_INTENSITY with "Reduce effects" on. */
     private readonly intensity: () => number,
+    /** Draw depth of the emitters; overlay scenes pass one above their UI. */
+    depth: number = Depth.effects - 1,
   ) {
     const make = (kind: ParticleKind) =>
       scene.add
         .particles(0, 0, CONFIGS[kind].texture, { ...CONFIGS[kind].config, emitting: false })
-        .setDepth(Depth.effects - 1);
+        .setDepth(depth);
     this.emitters = {
       spark: make('spark'),
       puff: make('puff'),

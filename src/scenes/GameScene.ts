@@ -38,10 +38,8 @@ import {
   createEquipment,
   createItem,
   itemBonuses,
-  itemName,
   rarityOf,
   salvageScrap,
-  slotName,
   SupplyChestTimer,
   type ChestChoice,
   type ChestKind,
@@ -88,8 +86,8 @@ import { Ambience } from './game/Ambience';
 import { Particles, REDUCED_INTENSITY } from './fx/Particles';
 import { SHADOW_WIDTH, TextureKeys } from './placeholderTextures';
 import { metaBonuses } from '../systems/market';
-import { muzzleLabel, roman, slotLabel } from '../ui/cardText';
-import { itemSummary, rarityCss, rarityName } from '../ui/itemText';
+import { modColor, muzzleLabel, roman, slotLabel } from '../ui/cardText';
+import { itemSummary, rarityCss } from '../ui/itemText';
 import { FISSION_CSS, fissionBanner, fissionLine } from '../ui/fissionText';
 import { Controls } from './input/Controls';
 
@@ -118,6 +116,9 @@ const ENEMY_PROJECTILE_RADIUS = 6;
 const MAP_KEY = 'level1';
 /** Touch controls: crosshair distance in front of the player, in screen pixels (cosmetic). */
 const TOUCH_CROSSHAIR_DISTANCE = 90;
+/** Level-up burst and the pulse after a pick: colour and ring radius in units (cosmetic). */
+const LEVEL_UP_COLOR = 0xf2b632;
+const PULSE_RADIUS = 2.5;
 
 /**
  * The run. Rules live in systems/; this scene wires them to Phaser and draws them.
@@ -181,6 +182,8 @@ export class GameScene extends Phaser.Scene {
   private passiveDefs: ActivePassives = {};
   private passives!: PassiveRuntime;
   private levelUpOpen = false;
+  /** Colour of the pulse to show on the player when the run resumes after a pick (null: none). */
+  private pickPulse: number | null = null;
   private hand: Card[] = [];
   /** Test hook: the next hand, instead of a draw. */
   private forcedHand: Card[] | null = null;
@@ -224,6 +227,7 @@ export class GameScene extends Phaser.Scene {
     this.gear = { stats: emptyBonuses(), elements: {} };
     this.passiveDefs = {};
     this.levelUpOpen = false;
+    this.pickPulse = null;
     this.hand = [];
     this.forcedHand = null;
     this.levelPath = null;
@@ -389,7 +393,16 @@ export class GameScene extends Phaser.Scene {
     });
     this.bus.on('player:damaged', () => this.sfx.play('hurt'));
     this.bus.on('player:dashed', () => this.sfx.play('dash'));
-    this.bus.on('player:levelUp', () => this.sfx.play('levelUp'));
+    this.bus.on('player:levelUp', () => {
+      this.sfx.play('levelUp');
+      // A burst around the player as the screen opens: it holds, frozen, behind the cards.
+      this.particles.burst('spark', this.player.x, this.player.y, 30, LEVEL_UP_COLOR);
+      this.particles.burst('ember', this.player.x, this.player.y, 14, LEVEL_UP_COLOR);
+      this.effects.ignite(this.player.x, this.player.y, u(PULSE_RADIUS), LEVEL_UP_COLOR);
+    });
+    this.bus.on('card:picked', ({ mutation, hybridId }) => {
+      this.pickPulse = mutation && hybridId ? modColor(d, hybridId) : LEVEL_UP_COLOR;
+    });
     const pickupSound = {
       scrap: 'pickup',
       silver: 'silver',
@@ -934,6 +947,11 @@ export class GameScene extends Phaser.Scene {
         const events = applyCard(d, this.run, card, slot);
         this.cardsPicked++;
         const ev = events[0];
+        this.bus.emit('card:picked', {
+          cardType: card.type,
+          mutation: card.type === 'mutation',
+          hybridId: card.type === 'mutation' ? card.hybrid : null,
+        });
         if (card.type === 'module' && ev && ev.kind !== 'mutate') {
           const result = this.run.build.barrel[ev.at];
           this.bus.emit('mod:applied', {
@@ -954,6 +972,7 @@ export class GameScene extends Phaser.Scene {
         // The horde kept its place while the player chose: a moment to see where everything is.
         this.health.grantInvulnerability(this.gd.config.player.afterChoiceInvulnerableSec);
         this.scene.resume();
+        this.playPickPulse();
       },
     };
   }
@@ -1087,6 +1106,17 @@ export class GameScene extends Phaser.Scene {
     return this.cursorAt;
   }
 
+  /** The run resumes after a pick: a ring and sparks on the player in the pick's colour. */
+  private playPickPulse(): void {
+    const color = this.pickPulse;
+    this.pickPulse = null;
+    if (color === null) return;
+    const { x, y } = this.player;
+    this.effects.ignite(x, y, u(PULSE_RADIUS), color);
+    this.particles.burst('spark', x, y, 24, color);
+    this.particles.burst('ember', x, y, 10, color);
+  }
+
   private showMessage(text: string, seconds: number): void {
     this.message = { text, timeLeft: seconds };
   }
@@ -1198,16 +1228,7 @@ export class GameScene extends Phaser.Scene {
       support,
       stats,
       damage,
-      equipment: this.run.equipment.map((item, i) => ({
-        slot: slotName(d, i),
-        item: item
-          ? {
-              name: itemName(d, item.id),
-              color: rarityCss(rarityOf(d, item)),
-              detail: `Lv ${item.level} · ${rarityName(rarityOf(d, item))}`,
-            }
-          : null,
-      })),
+      equipment: this.run.equipment,
       gun: {
         name: this.gun.name,
         build: this.run.build,

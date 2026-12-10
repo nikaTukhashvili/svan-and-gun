@@ -1,46 +1,79 @@
-# Handover — 2026-12-10
+# Handover — 2026-12-10 (evening)
 
-Where the work stands for the next session. Read with `CLAUDE.md`, `docs/ROADMAP.md`, `docs/VISUAL_PLAN.md` and the top of `docs/CHANGELOG.md`.
+Where the work stands for the next session. Read it together with:
+- `CLAUDE.md`
+- `docs/ROADMAP.md`
+- `docs/VISUAL_PLAN.md` (stages V5, V5b, V5c are new)
+- the top of `docs/CHANGELOG.md` (Unreleased)
 
 ## State
 
-- **Branch:** `visual-polish`, level with `main` (merge commit `904eab9`). Nothing uncommitted except this file.
-- **Live build:** https://nikatukhashvili.github.io/svan-and-gun/ — deployed 2026-12-10 from `main` (deploy workflow green). Friends are playtesting it.
-- **Dev server:** `npm run dev` → http://localhost:5173/ (stop any old one first).
-- **Tests:** 294 unit, all green. Every e2e spec passes locally when run **one file at a time** (`npx playwright test tests/e2e/<name>.spec.ts --workers=1`). Never run the full e2e suite locally: it froze the user's PC.
+- **Branch:** `visual-polish`.
+  - **Committed, not pushed:** `da9b24f` (fixes from the ultrareview).
+  - **Uncommitted:** everything after it (V5, V5b, V5c below and the docs). The user has not yet said to commit. Ask, then commit in logical pieces (V5 UI juice, V5b drawn gun, V5c equipment), push, and watch CI.
+- **CI:** the last push (`055d332`) was green on `visual-polish`. `main` is live and has none of this session's work.
+- **Live build:** https://nikatukhashvili.github.io/svan-and-gun/. It deploys from `main`, so merging redeploys; ask first.
+- **Dev server:** `npm run dev` → http://localhost:5173/. One may still be running from this session.
+- **Tests:**
+  - 307 unit tests, all green.
+  - Every e2e spec passes **one file at a time**: `npx playwright test tests/e2e/<name>.spec.ts --project=e2e`. Never run the full e2e suite locally; it froze the user's PC.
+  - `tests/perf/profile.spec.ts` only runs with `PROFILE=1`.
 
-## Done this session (all in CHANGELOG under 2026-12-10)
+## Done this session (all under Unreleased in CHANGELOG)
 
-1. **Element rework:** Ember Shot ignites at max stacks (area burst, stacks reset); Venom Shot weakens (+15% damage taken) and spreads visibly. Element-coloured bullets, burn/poison tints, flames and bubbles, coloured damage numbers, `ignite` and `spread` sounds.
-2. **Visual polish** (plan: `docs/VISUAL_PLAN.md`; decided: autumn dusk, procedural, juicy by default with a "Reduce effects" setting):
-   - V0: soft shadows, particle helper `scenes/fx/Particles.ts`, cosmetic RNG, "Reduce effects" setting.
-   - V2: creature art `scenes/art/creatures.ts` (Kaji, Ali, Ochopintre, Rokapi, three-headed Devi, five-headed Chieftain), the **Svan** hero with a rifle, idle life, spawn-in, deaths by status, charge/dash lanes and Rokapi cast sigil.
-   - V1: autumn valley `scenes/art/valley.ts` + `scenes/game/Arena.ts` (flat layers baked into one half-res `DynamicTexture` per map) + `scenes/game/Ambience.ts` (leaves, mist, vignette, light from gold to dusk via `scenes/fx/light.ts`).
-3. Merged `declutter-fission` + `visual-polish` to `main` and deployed.
+1. **Ultrareview fixes** (committed):
+   - vignette radius;
+   - first-frame decor culling;
+   - `CellCuller.add` after `update`;
+   - Playwright test budget of 90 s on CI and with `E2E_NO_GPU`;
+   - the profile spec is opt-in.
+2. **V5 UI juice:**
+   - **Kit:** `ui/juice.ts` (press feel, `dealIn`, `popIn`, `punch`, `shakeX`, `recordUiFx`) and `ui/card.ts` (`createCardFrame`). `createButton` uses them, and a click only counts if the press started on that button.
+   - **Level-up:** cards deal in, a picked card flies into its slot, and slots flash in their colour. The ~1.2 s mutation animation is skippable with any key or click.
+   - **Other screens:** chest cards flip in and rare and legendary ones sparkle; gun select, market and menu got the same treatment.
+   - **In the world:** a burst around the player on level-up, and a pulse after a pick.
+   - **New code hooks:** event `card:picked` and test hook `__svan.uiFx()`.
+   - **New sounds:** `hover`, `deal`, `charge`, `impact`.
+3. **V5b, the drawn gun:**
+   - `scenes/gun/GunView.ts`, used by both the level-up screen and the build sheet: a walnut stock (the Core), a metal barrel with recessed chambers, and a muzzle with collars and a crown.
+   - Modules are glowing cartridges with level pips.
+   - Element auras come from `ui/moduleStyle.ts` (pure, unit tested): fire gives embers, poison drips, frost mist and glints, lightning arcs. Hybrids show both parents' auras; grey modules a gleam.
+   - Slotting in: a new module drops in and locks with the new `lock` clack, a replaced one pops out, an upgrade spins the cartridge, and in a mutation the parents lift out as orbs.
+4. **V5c, the equipment doll:**
+   - **Build sheet:** `scenes/gear/PaperDoll.ts` draws the Svan wearing his gear in rarity colours. Around him are frames with drawn icons (`scenes/gear/gearArt.ts`) and a line to each body part; hovering highlights them. Element gear radiates its element, and legendaries shimmer.
+   - **Chest screen:** uses the same frames (`GearStrip`). Choice cards show the piece's icon, and a pick drops the piece into the strip.
+   - **Refactor:** the auras now live in a shared `scenes/fx/AuraEmitter.ts`. `BuildSheetData.equipment` is now the raw `Equipment`.
 
-## Open problem: CI e2e is red (do this first)
+## Things to know
 
-CI run `48408820650` on `main` failed 5 e2e tests. The cause is timing: GitHub's runners have no GPU, the valley makes the game slow there (headless without a GPU: ~12–15 FPS, was ~40; with a GPU it is 60), the frame delta is capped, so the game clock falls behind wall time and fixed `waitForTimeout` waits run out. `main` CI was already red before this merge; `declutter-fission` (before the visuals) was the last green run.
+- **e2e timing:**
+  - After a pick, the level-up screen stays open about 0.5–0.7 s, or about 1.25 s for a mutation. `levelUpSlots().busy` is true meanwhile and keys are ignored.
+  - `upgrades.spec.ts` has `notBusy()`, and its elite-chest loop reads the screen state in one `evaluate`. Any new test that picks twice in a row needs the same.
+- **Slot positions are an e2e contract.** Several things depend on them:
+  - `GunView` keeps the old layout maths (`BARREL_Y` = 585; card centre (640, 270); path panel (895, 275)).
+  - Playground chip coordinates are hard-coded in `playground.spec.ts`.
+  - The build sheet Close button is at (640, 692).
+- **Not measured:** the frame rate with a full barrel of level III elements on the level-up screen, or with the doll's auras on a phone. Auras use one emitter per kind per screen on a 60 ms tick, and "Reduce effects" halves them.
+- **Not checked in a real browser this session:** the hover tick and press feel on touch devices.
 
-Failing tests:
-- `boss.spec.ts` › the Devi Chieftain comes out at 5:30… (`waitForFunction` 5 s timeout)
-- `player-and-gun.spec.ts` › Space dashes the way the player walks… (timeouts)
-- `player-and-gun.spec.ts` › hits respect invulnerability, and 0 HP ends the run (HP 90, expected 80)
-- `playground.spec.ts` › shooting the dummy fills the meter… reset clears it (meter 1.5, expected 0)
-- `playground.spec.ts` › B opens the workbench… (60 s test timeout)
+## Next (user said: "we will continue with other improvements")
 
-Proposed fix (the user was asked and has not answered yet; confirm before merging to `main`, which redeploys): make these tests wait on game state (`waitForFunction` on `window.__svan.run.state()`) instead of wall-clock waits, as already done for the reload tests in `player-and-gun.spec.ts`; consider `--workers=1` for e2e in `.github/workflows/ci.yml`; also consider a lighter look in test mode. Then confirm CI is green with `gh run watch`.
-
-## Next
-
-- Fix CI (above).
-- Check the valley's frame rate on a phone (not measured yet). If slow: let "Reduce effects" also drop the mist and lower the baked ground resolution.
-- Gather the friends' playtest answers (questions in ROADMAP › Next › Playtest).
-- Visual polish V3 (combat VFX: muzzle flash, trails, impact sparks, casings, hitstop, explosions, pickups) and V4 (boss moments), per `docs/VISUAL_PLAN.md`. The user said V2 creatures "can be improved a little more" later.
-- Leftovers: no ground crack under spawns, no elite trait icon.
+- Get the user's feedback on V5, V5b and V5c, then commit and push (above).
+- **Ideas not started:**
+  - the HUD could show slot icons or mini cartridges instead of the text line (the GDD mentions "slot icons");
+  - the results screen and the high scores screen are still plain;
+  - the Market could use icons per buff.
+- From before:
+  - visual polish V3 (combat VFX: muzzle flash, trails, impact sparks, casings, hitstop, explosions, pickups) and V4 (boss moments);
+  - phone frame rate check;
+  - friends' playtest answers (ROADMAP › Next);
+  - balance pass.
 
 ## Decisions to keep
 
-- Double Barrel keeps Grenade Mag as its starting support perk (support perks are the old magazine mods; the user chose to leave them as they are).
-- Visual constants live in scene files, not `public/data`. Visual randomness uses the cosmetic RNG, never the run's RNG.
-- "Reduce effects" halves particles and turns off leaves and mist; screen shake keeps its own switch.
+- **Juicy by default, with an off switch.** "Reduce effects" halves particles and turns off the extras (leaves, mist, chest sparkles); screen shake has its own switch.
+- **Visual constants in code:** cosmetic constants live in scene and ui files, not `public/data`.
+- **Cosmetic randomness:** uses Phaser or `Math.random` (marked "cosmetic") or `cosmeticRng`, never the run's RNG.
+- **Pure parts are unit tested:** pure style mappings live in `src/ui` (`moduleStyle`, `gearStyle`); drawing lives in `src/scenes`.
+- **Pick before animating:** a pick applies at once (`ctl.pick` runs before any animation); animations only show it.
+- **From earlier sessions:** Double Barrel keeps Grenade Mag as its starting support perk; the mood is autumn dusk, procedural.

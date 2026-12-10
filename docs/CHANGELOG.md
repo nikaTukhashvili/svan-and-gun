@@ -12,6 +12,39 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Equipment overhaul: the dressed Svan paper doll, gear icons, element auras (VISUAL_PLAN V5c)
+
+The user found the equipment view plain (a grey silhouette among text boxes on the build sheet, a row of text boxes on the chest screen).
+
+- Build sheet: `PaperDoll` (`scenes/gear/PaperDoll.ts`) draws the Svan from the front wearing what is equipped, in its rarity colour (hat with the Svan cross, cloak, chokha with gazyri and belt, rings on his hands, boots; bare where empty). Around him a frame per slot with a drawn icon (`scenes/gear/gearArt.ts`), name, "Lv N · Rarity" and a line to the body part; hover lights the frame, the line and the part. Legendaries pulse and shimmer gold; element gear (the element chokhas) gives off its element on the body.
+- Chest screen: the equipment strip uses the same frames and icons (`GearStrip`); each choice card shows the piece's icon in its rarity colour; a pick drops the piece into its strip slot with the `lock` clack and sparks.
+- The aura emitters moved out of `GunView` into `scenes/fx/AuraEmitter.ts`, shared by the gun and the doll (same look).
+- `BuildSheetData.equipment` is now the raw equipment (`Item | null` per slot); `EquipmentView` is gone.
+- Tests: `tests/unit/gearStyle.test.ts` (slot kind and rarity colour for every theme and legendary, element gear's aura, only legendaries glow).
+
+### The drawn gun: chambers, cartridges and element auras (VISUAL_PLAN V5b)
+
+The user found the gun on the level-up screen and the build sheet too plain (a row of coloured boxes) and wanted modules to slot into the gun's chambers and show their element.
+
+- `GunView` (`scenes/gun/GunView.ts`) draws the gun for both screens: a walnut stock and grip with the Core, a metal receiver and barrel with a recessed chamber per slot (rivets, bands, crit-chamber tag and ×strength kept), and a thinner muzzle tube with a knurled collar per piece and a crown. Slot centres and sizes follow the old layout maths, so drags, touch and tests are unchanged.
+- Modules are glowing cartridges (brass end caps, a bright core, the name and level) with three level pips; level III pulses.
+- Element auras from `ui/moduleStyle.ts` (pure, unit tested): fire = rising embers, poison = drips, frost = mist and ice glints, lightning = sparks and jagged arcs; a hybrid gives off both parents' auras in its colour; grey modules get a metal gleam. Stronger at higher levels, halved with "Reduce effects". One emitter per aura kind per screen, stepped on a 60 ms timer; the auras keep running through redraws.
+- Slotting in: a new module drops into its chamber and locks with a new `lock` clack, a puff and an aura burst; a replaced module pops out of the top first; an upgrade spins the cartridge and flares its aura; in a Mutation the parents lift out as the orbs and the hybrid drops in.
+- Tests: `tests/unit/moduleStyle.test.ts` (every module has a style, hybrids show both parents, rates rise with the level).
+
+### UI juice: tactile screens, pick VFX and sound, mutation animation (VISUAL_PLAN V5)
+
+The user wanted the UI to feel tactile, and wanted picks and Mutations to show what happened: before, every screen was flat boxes with a colour change on hover, an upgrade was a white flash on one slot, and a Mutation looked exactly like an upgrade.
+
+- **Shared kit:** `ui/juice.ts` (`makePressable`, `dealIn`, `popIn`, `punch`, `shakeX`) and `ui/card.ts` (`createCardFrame`: shadow, coloured band, a face that lifts on hover; the hit area never moves). `createButton` uses it, so every button has hover, press and release feel; a click now only counts if it was pressed on that button. Disabled Market "Buy" buttons say no (error sound and a shake).
+- **Level-up:** the overlay fades in; paths and cards are card frames that deal in (again after a reroll). A picked card flies into its slot, which flashes in the module's colour with a ring, sparks and embers; the other cards drop away. Perks pop and burst.
+- **Mutation** (~1.2 s; any key or click skips it): both parents pulse in their element colours, two orbs arc into the first parent's slot, and the hybrid lands with a flash, two rings, a burst, a light shake (if screen shake is on) and a "MUTATION" banner naming the hybrid and its parents.
+- **Chest:** cards flip open one by one with a burst in their rarity colour; rare and legendary ones sparkle (off with "Reduce effects"); a pick pops with a rarity burst. **Gun select:** cards deal in and the pick pops. **Market:** a buy pops the level and the silver count, with a coin sound. **Menu and pause:** buttons pop in.
+- **In the world:** a gold burst and ring around the player on level-up, and a pulse in the pick's colour (the hybrid's for a Mutation) when the run resumes. New event `card:picked`.
+- New synthesized sounds: `hover`, `deal`, `charge`, `impact`. Particles take an optional depth so overlay screens can draw them above their UI.
+- Deviation: the slot flash is now about 0.5-0.7 s after a pick (the card's flight plus the flash), and about 1.25 s for a Mutation; input waits meanwhile (`levelUpSlots().busy`). The pick itself still applies at once.
+- Tests: `__svan.uiFx()` reports the last UI animation; the Mutation e2e test checks the animation plays and that a key skips it. `upgrades.spec.ts` waits out a landing pick before pressing again (`notBusy`) and reads the screen state in one call, since the screen now stays open a little longer after a pick.
+
 ### Look: sharper ground, smoother and lighter vignette
 
 The user saw blur in the valley. Two causes: the baked ground was drawn at half resolution and stretched 2x (grass, fallen leaves and pebbles came out muddy), and the vignette was 22 stacked ellipse strokes at 640x360, which showed as soft rings over the whole screen.

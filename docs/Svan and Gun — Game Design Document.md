@@ -200,7 +200,7 @@ The barrel is a row of slots. Each slot holds one **module**, and the barrel is 
 
 **Placing** (since 2026-12-09)
 
-- An **upgrade** card or a **Mutation** applies on click (or its number key); the slot flashes.
+- An **upgrade** card or a **Mutation** applies on click (or its number key). The card flies into its slot, which flashes in the module's colour. A Mutation plays a short animation: the two parents charge, fly together and fuse into the hybrid, with its name shown (a key or click skips it).
 - A **new** module clicked goes into the first empty slot. With the barrel full, the player clicks the module to replace (asks for a second click).
 - Any card can also be **dragged** onto the barrel; the slot under the pointer shows what will happen. A new module dropped on another module replaces it (asks for a second click).
 - Modules are not moved around any more: position changes nothing. (Insert-and-slide and moving were removed with adjacency.)
@@ -487,7 +487,7 @@ Bullet speed and Reload speed were removed on 2026-11-24 (the declutter). A save
 
 ## UI and menus
 
-Phase 1 UI is plain and functional: text, boxes and bars, with no art. It needs the screens below.
+Phase 1 UI uses no art (text, boxes and bars), but it should feel tactile: buttons and cards react to hover and press, picks land with sound and particles (docs/VISUAL_PLAN.md, V5). It needs the screens below.
 
 | Screen | Contents | Leads to |
 | --- | --- | --- |

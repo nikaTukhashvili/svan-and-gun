@@ -3,6 +3,7 @@ import { GAME_HEIGHT, GAME_WIDTH, SceneKeys, UiColors } from '../config';
 import { devToolsEnabled } from '../debug/devFlags';
 import { markReady } from '../debug/testHook';
 import { createButton } from '../ui/button';
+import { popIn } from '../ui/juice';
 import type { GameSceneData } from './GameScene';
 import { getGameData } from './gameData';
 import { bindMusicKeys, startMusic } from './audio/Music';
@@ -46,17 +47,22 @@ export class MenuScene extends Phaser.Scene {
       })
       .setOrigin(1, 0);
 
-    createButton(this, cx, 340, 'Start', () => this.scene.start(SceneKeys.GunSelect));
-    createButton(this, cx, 410, 'Market', () => this.scene.start(SceneKeys.Market));
-    createButton(this, cx, 480, 'High Scores', () => this.scene.start(SceneKeys.HighScores));
-    createButton(this, cx, 550, 'Settings', () => this.scene.start(SceneKeys.Settings, { overlay: false }));
+    const buttons = [
+      createButton(this, cx, 340, 'Start', () => this.scene.start(SceneKeys.GunSelect)),
+      createButton(this, cx, 410, 'Market', () => this.scene.start(SceneKeys.Market)),
+      createButton(this, cx, 480, 'High Scores', () => this.scene.start(SceneKeys.HighScores)),
+      createButton(this, cx, 550, 'Settings', () => this.scene.start(SceneKeys.Settings, { overlay: false })),
+    ];
 
     if (devToolsEnabled) {
       // Dev tool: always in `npm run dev`; on the hosted build only with ?dev.
-      createButton(this, cx, 620, 'Training Ground', () => this.startTrainingGround(data.guns[0]!.id), {
-        fontSize: 22,
-      });
+      buttons.push(
+        createButton(this, cx, 620, 'Training Ground', () => this.startTrainingGround(data.guns[0]!.id), {
+          fontSize: 22,
+        }),
+      );
     }
+    popIn(this, buttons);
 
     const notice = saveNoticeText(save);
     if (notice) {

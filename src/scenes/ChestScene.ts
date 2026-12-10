@@ -1,10 +1,15 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, SceneKeys, UiColors } from '../config';
 import type { GameData } from '../data/types';
-import { itemName, rarityOf, slotName, type ChestChoice, type Equipment } from '../systems/items';
-import { describeChoice, rarityCss, RARITY_COLORS } from '../ui/itemText';
+import { itemSlotKind, type ChestChoice, type Equipment } from '../systems/items';
+import { createCardFrame, type CardFrame } from '../ui/card';
+import { describeChoice, RARITY_COLORS } from '../ui/itemText';
+import { effectsIntensity, punch, recordUiFx } from '../ui/juice';
 import { sfxFor, type Sfx } from './audio/Sfx';
+import { Particles, REDUCED_INTENSITY } from './fx/Particles';
 import { getGameData } from './gameData';
+import { drawGearIcon } from './gear/gearArt';
+import { GearStrip } from './gear/PaperDoll';
 
 /** What GameScene gives the chest screen. The screen draws; the controller owns the rules. */
 export interface ChestController {
@@ -27,6 +32,13 @@ const CARD_Y = 330;
 const CARD_GAP = 30;
 const DOLL_Y = 612;
 const css = (c: number) => '#' + c.toString(16).padStart(6, '0');
+/** Cards flip open one after another. */
+const FLIP_MS = 220;
+const FLIP_STAGGER = 110;
+/** The picked card pops, then the screen moves on. */
+const PICK_MS = 340;
+/** Rare and legendary cards sparkle now and then. */
+const SPARKLE_MS = 420;
 
 /**
  * Chest (GDD: Opening a chest): the run is paused and 3 gear choices are shown, each a new item
@@ -38,6 +50,12 @@ export class ChestScene extends Phaser.Scene {
   private gd!: GameData;
   private root!: Phaser.GameObjects.Container;
   private sfx!: Sfx;
+  private particles!: Particles;
+  private strip!: GearStrip;
+  private cards: { frame: CardFrame; color: number; rarity: string }[] = [];
+  private sparkle: Phaser.Time.TimerEvent | null = null;
+  /** A pick is playing out: input waits. */
+  private animating = false;
 
   constructor() {
     super(SceneKeys.Chest);
@@ -45,6 +63,9 @@ export class ChestScene extends Phaser.Scene {
 
   init(data: { controller: ChestController }): void {
     this.ctl = data.controller;
+    this.cards = [];
+    this.sparkle = null;
+    this.animating = false;
   }
 
   create(): void {
@@ -52,10 +73,22 @@ export class ChestScene extends Phaser.Scene {
     this.sfx = sfxFor(this.game);
     this.input.setDefaultCursor('default');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.setDefaultCursor('none'));
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.75);
+    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.75);
+    this.tweens.add({ targets: dim, alpha: { from: 0, to: 1 }, duration: 150 });
     this.root = this.add.container(0, 0);
+    this.particles = new Particles(this, effectsIntensity(this, REDUCED_INTENSITY), 30);
+    this.strip = new GearStrip(this, this.gd, {
+      y: DOLL_Y,
+      w: 186,
+      h: 52,
+      gap: 10,
+      screenW: GAME_WIDTH,
+      depth: 1,
+      intensity: effectsIntensity(this, REDUCED_INTENSITY),
+    });
     this.render();
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
+      if (this.animating) return;
       const n = Number(e.key);
       if (n >= 1 && n <= this.ctl.choices().length) this.choose(n - 1);
     });
@@ -63,6 +96,8 @@ export class ChestScene extends Phaser.Scene {
 
   private render(): void {
     this.root.removeAll(true);
+    this.cards = [];
+    this.sparkle?.remove(false);
     const queued = this.ctl.queuedAfter();
     this.root.add(
       this.text(GAME_WIDTH / 2, 38, this.ctl.title(), 34, UiColors.accent, 'bold').setOrigin(0.5),
@@ -84,6 +119,7 @@ export class ChestScene extends Phaser.Scene {
       this.drawCard(c, (GAME_WIDTH - total) / 2 + CARD_W / 2 + i * (CARD_W + CARD_GAP), i),
     );
 
+    this.flipIn();
     this.drawDoll();
     this.root.add(
       this.text(GAME_WIDTH / 2, GAME_HEIGHT - 22, '1–3 or click to choose', 15, UiColors.textDim).setOrigin(
@@ -95,49 +131,53 @@ export class ChestScene extends Phaser.Scene {
   private drawCard(choice: ChestChoice, x: number, index: number): void {
     const t = describeChoice(this.gd, this.ctl.equipment(), choice);
     const color = RARITY_COLORS[t.rarity];
-    const top = CARD_Y - CARD_H / 2;
-    const bg = this.add
-      .rectangle(x, CARD_Y, CARD_W, CARD_H, 0x1a1d23, 1)
-      .setStrokeStyle(3, color)
-      .setInteractive({ useHandCursor: true });
-    bg.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => bg.setFillStyle(0x232832, 1));
-    bg.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => bg.setFillStyle(0x1a1d23, 1));
-    bg.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.choose(index));
-    this.root.add(bg);
-    this.root.add(this.text(x - CARD_W / 2 + 14, top + 12, `${index + 1}`, 16, UiColors.textDim, 'bold'));
-    this.root.add(this.text(x, top + 22, t.label, 13, css(color), 'bold').setOrigin(0.5));
-    this.root.add(
-      this.text(x, top + 56, t.name, 22, UiColors.text, 'bold')
+    const top = -CARD_H / 2;
+    const frame = createCardFrame(this, x, CARD_Y, CARD_W, CARD_H, color, {
+      fill: 0x1a1d23,
+      hoverFill: 0x232832,
+    });
+    frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
+      if (!this.animating) this.choose(index);
+    });
+    this.root.add(frame.root);
+    this.cards.push({ frame, color, rarity: t.rarity });
+    const add = (o: Phaser.GameObjects.GameObject) => frame.face.add(o);
+    add(this.text(-CARD_W / 2 + 14, top + 14, `${index + 1}`, 16, UiColors.textDim, 'bold'));
+    // The piece's icon in the header, in its rarity colour.
+    const item = choice.kind === 'new' ? choice.item : this.ctl.equipment()[choice.slot];
+    if (item) {
+      const icon = this.add.graphics();
+      icon.fillStyle(0x0d0f12, 1).fillRoundedRect(CARD_W / 2 - 54, top + 12, 42, 42, 6);
+      drawGearIcon(icon, itemSlotKind(this.gd, item.id), CARD_W / 2 - 33, top + 33, 34, color);
+      add(icon);
+    }
+    add(this.text(0, top + 24, t.label, 13, css(color), 'bold').setOrigin(0.5));
+    add(
+      this.text(0, top + 56, t.name, 22, UiColors.text, 'bold')
         .setOrigin(0.5)
         .setWordWrapWidth(CARD_W - 24)
         .setAlign('center'),
     );
     let y = top + 92;
     for (const l of t.lines) {
-      const line = this.text(x, y, l.text, 15, l.color ?? UiColors.text)
+      const line = this.text(0, y, l.text, 15, l.color ?? UiColors.text)
         .setOrigin(0.5, 0)
         .setWordWrapWidth(CARD_W - 28)
         .setAlign('center');
-      this.root.add(line);
+      add(line);
       y += line.height + 6;
     }
 
     // Compare view: what this replaces (it is salvaged into scrap).
     const cmpTop = top + CARD_H - 120;
-    this.root.add(
-      this.add.rectangle(x, cmpTop + 56, CARD_W - 20, 108, 0x111317, 1).setStrokeStyle(1, 0x3a404b),
-    );
+    add(this.add.rectangle(0, cmpTop + 56, CARD_W - 20, 108, 0x111317, 1).setStrokeStyle(1, 0x3a404b));
     if (choice.kind === 'upgrade') {
-      this.root.add(
-        this.text(x, cmpTop + 56, 'Upgrades an item you wear', 13, UiColors.textDim).setOrigin(0.5),
-      );
+      add(this.text(0, cmpTop + 56, 'Upgrades an item you wear', 13, UiColors.textDim).setOrigin(0.5));
     } else if (t.replaces) {
-      this.root.add(
-        this.text(x, cmpTop + 10, `REPLACES  ${t.replaces.name}`, 12, '#ff9a8b', 'bold').setOrigin(0.5, 0),
-      );
-      this.root.add(
+      add(this.text(0, cmpTop + 10, `REPLACES  ${t.replaces.name}`, 12, '#ff9a8b', 'bold').setOrigin(0.5, 0));
+      add(
         this.text(
-          x,
+          0,
           cmpTop + 30,
           t.replaces.lines.join('\n') + '\n(salvaged into scrap)',
           13,
@@ -148,49 +188,83 @@ export class ChestScene extends Phaser.Scene {
           .setWordWrapWidth(CARD_W - 32),
       );
     } else {
-      this.root.add(this.text(x, cmpTop + 56, 'Empty slot', 14, '#7be08a', 'bold').setOrigin(0.5));
+      add(this.text(0, cmpTop + 56, 'Empty slot', 14, '#7be08a', 'bold').setOrigin(0.5));
     }
   }
 
-  /** What the Svan wears now, one box per paper-doll position. */
-  private drawDoll(): void {
-    const eq = this.ctl.equipment();
-    const w = 186;
-    const gap = 10;
-    const total = eq.length * w + (eq.length - 1) * gap;
-    eq.forEach((item, i) => {
-      const x = (GAME_WIDTH - total) / 2 + w / 2 + i * (w + gap);
-      const color = item ? RARITY_COLORS[rarityOf(this.gd, item)] : 0x3a404b;
-      this.root.add(this.add.rectangle(x, DOLL_Y, w, 52, 0x16191e, 1).setStrokeStyle(2, color));
-      this.root.add(
-        this.text(x, DOLL_Y - 15, slotName(this.gd, i).toUpperCase(), 10, UiColors.textDim, 'bold').setOrigin(
-          0.5,
-        ),
-      );
-      this.root.add(
-        this.text(
-          x,
-          DOLL_Y + 6,
-          item ? `${itemName(this.gd, item.id)}  Lv ${item.level}` : 'empty',
-          12,
-          item ? rarityCss(rarityOf(this.gd, item)) : '#5b6270',
-          item ? 'bold' : 'normal',
-        )
-          .setOrigin(0.5)
-          .setWordWrapWidth(w - 8)
-          .setAlign('center'),
-      );
+  /**
+   * The cards flip open one after another (a "deal" each), each landing with a small burst in its
+   * rarity colour; rare and legendary ones keep sparkling.
+   */
+  private flipIn(): void {
+    this.cards.forEach(({ frame, color }, i) => {
+      const r = frame.root;
+      r.scaleX = 0;
+      this.tweens.add({
+        targets: r,
+        scaleX: 1,
+        delay: i * FLIP_STAGGER,
+        duration: FLIP_MS,
+        ease: 'Back.easeOut',
+        onStart: () => this.sfx.play('deal'),
+        onComplete: () => this.particles.burst('spark', r.x, r.y - CARD_H / 2, 10, color),
+      });
+    });
+    const shiny = this.cards.filter((c) => c.rarity === 'rare' || c.rarity === 'legendary');
+    if (shiny.length === 0) return;
+    this.sparkle = this.time.addEvent({
+      delay: SPARKLE_MS,
+      loop: true,
+      callback: () => {
+        if (!this.particles.full) return; // a decorative extra: off with "Reduce effects"
+        for (const c of shiny) {
+          // Cosmetic randomness only (not gameplay).
+          const x = c.frame.root.x + Phaser.Math.Between(-CARD_W / 2, CARD_W / 2);
+          const y = c.frame.root.y + (Math.random() < 0.5 ? -1 : 1) * (CARD_H / 2);
+          this.particles.burst('ember', x, y, 1, c.color);
+        }
+      },
     });
   }
 
+  /** What the Svan wears now: a frame per equipment position, with its icon (`GearStrip`). */
+  private drawDoll(): void {
+    this.strip.draw(this.ctl.equipment());
+  }
+
+  /** The picked card pops with a burst in its rarity colour, the others fall away, then it applies. */
   private choose(index: number): void {
     this.sfx.play('select');
+    this.animating = true;
+    this.sparkle?.remove(false);
+    this.cards.forEach(({ frame, color }, i) => {
+      const r = frame.root;
+      r.disableInteractive();
+      this.tweens.killTweensOf(r);
+      r.setScale(1);
+      if (i === index) {
+        punch(this, r, 1.08, PICK_MS / 3);
+        this.particles.burst('spark', r.x, r.y, 30, color);
+        this.particles.burst('ember', r.x, r.y + CARD_H / 3, 12, color);
+      } else this.tweens.add({ targets: r, y: r.y + 50, alpha: 0, duration: 200 });
+    });
+    const choice = this.ctl.choices()[index];
+    const color = this.cards[index]?.color ?? 0xffffff;
     this.ctl.pick(index);
-    if (this.ctl.hasMore()) this.render();
-    else {
-      this.ctl.close();
-      this.scene.stop();
+    recordUiFx(this, 'chest');
+    // The piece lands in its slot on the strip below.
+    if (choice) {
+      this.strip.draw(this.ctl.equipment());
+      this.strip.pop(choice.slot, color);
     }
+    this.time.delayedCall(PICK_MS, () => {
+      this.animating = false;
+      if (this.ctl.hasMore()) this.render();
+      else {
+        this.ctl.close();
+        this.scene.stop();
+      }
+    });
   }
 
   private text(

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, SceneKeys, UiColors } from '../config';
 import { createButton } from '../ui/button';
+import { popIn } from '../ui/juice';
 
 export interface PauseController {
   resume(): void;
@@ -26,7 +27,8 @@ export class PauseScene extends Phaser.Scene {
     const cx = GAME_WIDTH / 2;
     this.input.setDefaultCursor('default');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.setDefaultCursor('none'));
-    this.add.rectangle(cx, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.65);
+    const dim = this.add.rectangle(cx, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.65);
+    this.tweens.add({ targets: dim, alpha: { from: 0, to: 1 }, duration: 150 });
     this.add
       .text(cx, 200, 'PAUSED', {
         fontFamily: 'system-ui, sans-serif',
@@ -36,12 +38,16 @@ export class PauseScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     let y = 330;
-    createButton(this, cx, y, 'Resume  [Esc]', () => this.resume());
-    if (this.ctl.settings) createButton(this, cx, (y += 70), 'Settings', () => this.ctl.settings?.());
-    createButton(this, cx, (y += 70), 'Quit run', () => {
-      this.scene.stop();
-      this.ctl.quit();
-    });
+    const buttons = [createButton(this, cx, y, 'Resume  [Esc]', () => this.resume())];
+    if (this.ctl.settings)
+      buttons.push(createButton(this, cx, (y += 70), 'Settings', () => this.ctl.settings?.()));
+    buttons.push(
+      createButton(this, cx, (y += 70), 'Quit run', () => {
+        this.scene.stop();
+        this.ctl.quit();
+      }),
+    );
+    popIn(this, buttons);
     this.add
       .text(cx, y + 60, 'Quitting counts as a defeat. You keep the silver.', {
         fontFamily: 'system-ui, sans-serif',

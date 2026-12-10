@@ -6,7 +6,6 @@ import { firstEmpty, modDef, type FusionEvent } from '../systems/fusion';
 import type { Pipeline } from '../systems/modPipeline';
 import { isMuzzleId, muzzleDef, type MuzzleEvent } from '../systems/muzzle';
 import {
-  barrelSlotTag,
   describeCard,
   describeEvents,
   describeMuzzleEvent,
@@ -17,11 +16,15 @@ import {
   muzzleDescription,
   muzzleEffects,
   pathContents,
-  tierText,
 } from '../ui/cardText';
 import { createButton } from '../ui/button';
+import { createCardFrame, type CardFrame } from '../ui/card';
+import { dealIn, effectsIntensity, recordUiFx, shakeAllowed } from '../ui/juice';
 import { getGameData } from './gameData';
 import { sfxFor, type Sfx } from './audio/Sfx';
+import { Particles, REDUCED_INTENSITY } from './fx/Particles';
+import { TextureKeys } from './placeholderTextures';
+import { GunView, type GunSlotView } from './gun/GunView';
 
 /** What GameScene gives the level-up screen. The screen draws; the controller owns the rules. */
 export interface LevelUpController {
@@ -92,8 +95,12 @@ const CHIP_W = 150;
 const CHIP_H = 46;
 /** How long an upgrade or mutation flash stays. */
 const STEP_MS = 320;
-const EMPTY_STROKE = 0x3a404b;
-const MUZZLE_FILL = 0x262a31;
+/** A picked card flying down into its slot. */
+const FLY_MS = 240;
+/** Mutation animation: parents charge, then fly together, then the fuse lands, then it ends. */
+const MUTATE_CHARGE_MS = 350;
+const MUTATE_FLY_MS = 350;
+const MUTATE_HOLD_MS = 550;
 const css = (c: number) => '#' + c.toString(16).padStart(6, '0');
 const same = (a: SlotRef | null, b: SlotRef | null) => !!a && !!b && a.kind === b.kind && a.i === b.i;
 
@@ -109,11 +116,7 @@ type Drag =
   | (DragBase & { kind: 'module'; from: number })
   | (DragBase & { kind: 'piece'; from: number });
 
-interface SlotView extends SlotRef {
-  x: number;
-  w: number;
-  rect: Phaser.GameObjects.Rectangle;
-}
+type SlotView = GunSlotView;
 
 /**
  * Level-up workbench (Colossatron-style): game paused. First pick a PATH (Favor of the Gods or
@@ -139,6 +142,24 @@ export class LevelUpScene extends Phaser.Scene {
   private animating = false;
   private tip: Phaser.GameObjects.Text | null = null;
   private sfx!: Sfx;
+  /** Above `root`: things that outlive a redraw (a card in flight, rings, the mutation banner). */
+  private fx!: Phaser.GameObjects.Container;
+  private particles!: Particles;
+  /** The cards (or paths) on screen, in order, for the pick animation. */
+  private views: CardFrame[] = [];
+  private viewCards: Card[] = [];
+  /** What was dealt in last: a redraw of the same hand does not deal it again. */
+  private dealtKey: string | null = null;
+  /** The next pick came from a click or a key (the card flies to its slot), not a drop. */
+  private flight = false;
+  /** Finishes the running mutation animation at once (a key or click skips it). */
+  private skipAnim: (() => void) | null = null;
+  /** The drawn gun (outside `root`, so its auras run on through redraws). */
+  private gun!: GunView;
+  /** What the next slot flash lands: a new module (or a replace of `old`), or an upgrade. */
+  private landing: { kind: FusionEvent['kind']; old: ModSlot | null } | null = null;
+  /** The hand was picked from and left: redraws until the next choice leave it out. */
+  private handGone = false;
 
   constructor() {
     super(SceneKeys.LevelUp);
@@ -152,6 +173,13 @@ export class LevelUpScene extends Phaser.Scene {
     this.slots = [];
     this.hoverSlot = null;
     this.animating = false;
+    this.views = [];
+    this.viewCards = [];
+    this.dealtKey = null;
+    this.flight = false;
+    this.skipAnim = null;
+    this.handGone = false;
+    this.landing = null;
   }
 
   create(): void {
@@ -160,9 +188,34 @@ export class LevelUpScene extends Phaser.Scene {
     // The run hides the OS cursor behind its crosshair; cards need a visible pointer.
     this.input.setDefaultCursor('default');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.setDefaultCursor('none'));
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.72);
+    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.72);
+    this.tweens.add({ targets: dim, alpha: { from: 0, to: 1 }, duration: 150 });
     this.root = this.add.container(0, 0);
+    this.fx = this.add.container(0, 0).setDepth(20);
+    this.particles = new Particles(this, effectsIntensity(this, REDUCED_INTENSITY), 30);
+    this.gun = new GunView(
+      this,
+      this.gd,
+      {
+        y: BARREL_Y,
+        slotH: SLOT_H,
+        coreW: CORE_W,
+        muzzleW: MUZZLE_W,
+        muzzleGap: MUZZLE_GAP,
+        partGap: PART_GAP,
+        gap: 8,
+        maxBoxW: 124,
+        margin: 60,
+        screenW: GAME_WIDTH,
+        fontSize: 12,
+      },
+      effectsIntensity(this, REDUCED_INTENSITY),
+      5,
+    );
     this.render();
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, () => {
+      if (this.animating) this.skipAnim?.();
+    });
 
     this.input.on(Phaser.Input.Events.POINTER_MOVE, (p: Phaser.Input.Pointer) => this.onPointerMove(p));
     this.input.on(Phaser.Input.Events.POINTER_UP, (p: Phaser.Input.Pointer) => this.onPointerUp(p));
@@ -184,6 +237,8 @@ export class LevelUpScene extends Phaser.Scene {
    */
   private render(barrel?: readonly (ModSlot | null)[], flash: SlotRef | null = null): void {
     this.root.removeAll(true);
+    this.views = [];
+    this.viewCards = [];
     const cx = GAME_WIDTH / 2;
 
     if (this.placing) {
@@ -204,6 +259,8 @@ export class LevelUpScene extends Phaser.Scene {
       );
     } else if (this.ctl.palette) {
       this.drawPalette(this.ctl.palette());
+    } else if (this.handGone) {
+      // A pick is landing: the next choice (if any) deals in when it is done.
     } else if (this.ctl.path() === null) {
       this.drawPaths();
     } else {
@@ -216,6 +273,7 @@ export class LevelUpScene extends Phaser.Scene {
         this.drawCard(card, cx + (i - (cards.length - 1) / 2) * (CARD_W + 30), CARD_Y, i),
       );
       const left = this.ctl.rerollsLeft();
+      this.dealOnce(`hand|${more}|${left}|${JSON.stringify(cards)}`);
       this.root.add(
         createButton(this, cx, 450, `Reroll (${left})  [R]`, () => this.doReroll(), {
           width: 260,
@@ -247,22 +305,18 @@ export class LevelUpScene extends Phaser.Scene {
     paths.forEach((path, i) => {
       const x = cx + (i - (paths.length - 1) / 2) * (w + 40);
       const color = parseInt(path.color.slice(1), 16);
-      const box = this.add.rectangle(x, CARD_Y + 5, w, h, 0x1f232b).setStrokeStyle(3, color);
-      box.setInteractive({ useHandCursor: true });
-      box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => box.setFillStyle(0x2c323d));
-      box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => box.setFillStyle(0x1f232b));
-      box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.pickPath(path.id));
-      const top = CARD_Y + 5 - h / 2;
-      this.root.add([
-        box,
-        this.text(x, top + 22, `[${i + 1}]  PATH`, 13, path.color, 'bold').setOrigin(0.5),
-        this.text(x, top + 60, path.name, 30, path.color, 'bold').setOrigin(0.5),
-        this.text(x, top + 100, path.description, 15, UiColors.text)
+      const frame = createCardFrame(this, x, CARD_Y + 5, w, h, color);
+      frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.pickPath(path.id));
+      const top = -h / 2;
+      frame.face.add([
+        this.text(0, top + 22, `[${i + 1}]  PATH`, 13, path.color, 'bold').setOrigin(0.5),
+        this.text(0, top + 60, path.name, 30, path.color, 'bold').setOrigin(0.5),
+        this.text(0, top + 100, path.description, 15, UiColors.text)
           .setOrigin(0.5, 0)
           .setWordWrapWidth(w - 50)
           .setAlign('center'),
         this.text(
-          x - w / 2 + 30,
+          -w / 2 + 30,
           top + 150,
           pathContents(this.gd, path)
             .map((l) => `•  ${l}`)
@@ -273,12 +327,30 @@ export class LevelUpScene extends Phaser.Scene {
           .setWordWrapWidth(w - 60)
           .setLineSpacing(6),
       ]);
+      this.root.add(frame.root);
+      this.views.push(frame);
     });
+    this.dealOnce(`paths|${more}`);
+  }
+
+  /** Deal the cards (or paths) on screen in, unless this exact hand was dealt already. */
+  private dealOnce(key: string): void {
+    if (key === this.dealtKey) return;
+    this.dealtKey = key;
+    this.sfx.play('deal');
+    dealIn(
+      this,
+      this.views.map((v) => v.root),
+      { stagger: 70 },
+    );
   }
 
   private pickPath(id: string): void {
     if (this.animating || this.ctl.path() !== null) return;
     this.sfx.play('select');
+    const i = this.ctl.paths().findIndex((p) => p.id === id);
+    const color = parseInt((this.ctl.paths()[i]?.color ?? '#ffffff').slice(1), 16);
+    this.releaseViews(i, null, color);
     this.ctl.choosePath(id);
     this.render();
   }
@@ -336,140 +408,103 @@ export class LevelUpScene extends Phaser.Scene {
 
   private drawCard(card: Card, x: number, y: number, index: number): void {
     const t = describeCard(this.gd, card, this.ctl.build());
-    const box = this.add.rectangle(x, y, CARD_W, CARD_H, 0x1f232b).setStrokeStyle(3, t.color);
-    box.setInteractive({ useHandCursor: true });
-    box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => box.setFillStyle(0x2c323d));
-    box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => box.setFillStyle(0x1f232b));
-    box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, (p: Phaser.Input.Pointer) => {
+    const frame = createCardFrame(this, x, y, CARD_W, CARD_H, t.color);
+    frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, (p: Phaser.Input.Pointer) => {
       if (this.animating) return;
       this.drag = { kind: 'card', card, x0: p.x, y0: p.y, moved: false, ghost: null };
     });
-    const top = y - CARD_H / 2;
+    const top = -CARD_H / 2;
     const hint = needsSlot(card)
       ? `click, or drag onto the ${card.type === 'muzzle' ? 'muzzle' : 'barrel'}`
       : 'click to take';
-    this.root.add([
-      box,
-      this.text(x, top + 20, `[${index + 1}]  ${t.label}`, 13, css(t.color), 'bold').setOrigin(0.5),
-      this.text(x, top + 60, t.name, 26, UiColors.text, 'bold').setOrigin(0.5),
-      this.text(x, top + 98, t.body, 15, UiColors.text)
+    frame.face.add([
+      this.text(0, top + 22, `[${index + 1}]  ${t.label}`, 13, css(t.color), 'bold').setOrigin(0.5),
+      this.text(0, top + 60, t.name, 26, UiColors.text, 'bold').setOrigin(0.5),
+      this.text(0, top + 98, t.body, 15, UiColors.text)
         .setOrigin(0.5, 0)
         .setWordWrapWidth(CARD_W - 36)
         .setAlign('center'),
-      this.text(x, y + CARD_H / 2 - 18, hint, 12, UiColors.textDim).setOrigin(0.5),
+      this.text(0, CARD_H / 2 - 18, hint, 12, UiColors.textDim).setOrigin(0.5),
     ]);
+    this.root.add(frame.root);
+    this.views.push(frame);
+    this.viewCards.push(card);
   }
 
   /**
-   * The gun, left to right: the Core (the gun's name), the barrel (modules in their colour with their level,
-   * each slot's strength from the crit chamber / element themes, the crit chamber tag) and the
-   * muzzle slots.
+   * The cards (or paths) leave: the picked one flies to `to` (its slot) or pops away with a burst,
+   * the others drop and fade. They move to the fx layer, so the redraw that follows keeps them.
+   * Returns how long until the picked card lands (0 when it does not fly).
+   */
+  private releaseViews(picked: number, to: { x: number; y: number } | null, color: number): number {
+    this.views.forEach((f, i) => {
+      const r = f.root;
+      this.root.remove(r);
+      this.fx.add(r);
+      r.disableInteractive();
+      this.tweens.killTweensOf(r);
+      r.setAlpha(1);
+      const destroy = () => r.destroy();
+      if (i === picked) {
+        this.particles.burst('spark', r.x, r.y, 26, color);
+        if (to)
+          this.tweens.add({
+            targets: r,
+            x: to.x,
+            y: to.y,
+            scale: 0.22,
+            alpha: 0.4,
+            duration: FLY_MS,
+            ease: 'Cubic.easeIn',
+            onComplete: destroy,
+          });
+        else
+          this.tweens.add({
+            targets: r,
+            scale: 1.12,
+            alpha: 0,
+            duration: FLY_MS,
+            ease: 'Quad.easeOut',
+            onComplete: destroy,
+          });
+      } else this.tweens.add({ targets: r, y: r.y + 50, alpha: 0, duration: 180, onComplete: destroy });
+    });
+    this.views = [];
+    this.viewCards = [];
+    return to ? FLY_MS : 0;
+  }
+
+  /** Where `card` sits in the hand on screen (-1: not there). */
+  private viewIndex(card: Card): number {
+    const key = JSON.stringify(card);
+    return this.viewCards.findIndex((c) => c === card || JSON.stringify(c) === key);
+  }
+
+  private slotPos(kind: SlotKind, i: number): { x: number; y: number } | null {
+    const s = this.slots.find((v) => v.kind === kind && v.i === i);
+    return s ? { x: s.x, y: BARREL_Y } : null;
+  }
+
+  /**
+   * The gun (`GunView`): the stock with the Core, the barrel's chambers with their cartridges and
+   * auras, and the muzzle's collars. Its slot boxes take the clicks and drops; `flash` lands
+   * something in one slot (see `land`).
    */
   private drawGun(barrel: readonly (ModSlot | null)[], flash: SlotRef | null): void {
     const build = this.ctl.build();
     const pipeline = this.ctl.pipeline();
-    const layout = pipeline.layout;
-    const n = barrel.length;
-    const m = build.muzzle.length;
-    const gap = 8;
-    const muzzleRowW = m * MUZZLE_W + Math.max(0, m - 1) * MUZZLE_GAP;
-    const boxW = Math.min(
-      124,
-      Math.floor((GAME_WIDTH - 60 - CORE_W - 2 * PART_GAP - muzzleRowW - (n - 1) * gap) / n),
-    );
-    const rowW = n * boxW + (n - 1) * gap;
-    const total = CORE_W + PART_GAP + rowW + PART_GAP + muzzleRowW;
-    const y = BARREL_Y;
-    let x = (GAME_WIDTH - total) / 2;
-    this.slots = [];
-
-    // Core
-    this.root.add([
-      this.add.rectangle(x + CORE_W / 2, y, CORE_W, SLOT_H, 0x1a1d23).setStrokeStyle(2, 0x5b6270),
-      this.text(x + CORE_W / 2, y - 12, 'CORE', 12, UiColors.textDim, 'bold').setOrigin(0.5),
-      this.text(x + CORE_W / 2, y + 12, this.ctl.gun().name, 13, UiColors.text, 'bold')
-        .setOrigin(0.5)
-        .setWordWrapWidth(CORE_W - 8)
-        .setAlign('center'),
-    ]);
-    x += CORE_W + PART_GAP;
-
-    // Barrel
-    this.root.add(this.text(x, y - 72, 'BARREL', 13, UiColors.textDim));
-    barrel.forEach((slot, i) => {
-      const cx = x + boxW / 2;
-      const def = slot ? modDef(this.gd, slot.id) : null;
-      const color = slot ? modColor(this.gd, slot.id) : EMPTY_STROKE;
-      const selected = same(this.confirmReplace, { kind: 'barrel', i });
-      const rect = this.add
-        .rectangle(cx, y, boxW, SLOT_H, slot ? color : 0x1f232b, slot ? 0.28 : 1)
-        .setStrokeStyle(selected ? 4 : 2, selected ? 0xe0533d : color);
-      const lines: string[] = [];
-      if (!slot || !def) lines.push('empty');
-      else lines.push(def.name, tierText(this.gd, slot));
-      const label = this.text(
-        cx,
-        y - 6,
-        lines.join('\n'),
-        boxW < 110 ? 12 : 13,
-        slot ? UiColors.text : UiColors.textDim,
-        slot ? 'bold' : 'normal',
-      )
-        .setOrigin(0.5)
-        .setWordWrapWidth(boxW - 8)
-        .setAlign('center');
-      this.root.add([rect, label]);
-
-      const k = barrel === build.barrel ? (pipeline.strength[i] ?? 1) : 1;
-      if (slot && Math.abs(k - 1) > 1e-6) {
-        this.root.add(
-          this.text(
-            cx,
-            y + SLOT_H / 2 - 12,
-            `×${Math.round(k * 100) / 100}`,
-            12,
-            k > 1 ? '#7be08a' : '#ff7a6b',
-            'bold',
-          ).setOrigin(0.5),
-        );
-      }
-      const tag = barrelSlotTag(layout, i);
-      if (tag)
-        this.root.add(this.text(cx, y - SLOT_H / 2 - 12, tag, 11, UiColors.accent, 'bold').setOrigin(0.5));
-
-      if (same(flash, { kind: 'barrel', i })) this.flash(cx, y, boxW, label);
-      this.makeSlotInteractive(rect, { kind: 'barrel', i }, !!slot);
-      this.slots.push({ kind: 'barrel', i, x: cx, w: boxW, rect });
-      x += boxW + gap;
+    this.slots = this.gun.draw({
+      gunName: this.ctl.gun().name,
+      barrel,
+      muzzle: build.muzzle,
+      layout: pipeline.layout,
+      strength: barrel === build.barrel ? pipeline.strength : null,
+      selected: this.confirmReplace,
     });
-    x += PART_GAP - gap;
-
-    // Muzzle
-    this.root.add(this.text(x, y - 72, 'MUZZLE', 13, UiColors.textDim));
-    build.muzzle.forEach((piece, i) => {
-      const cx = x + MUZZLE_W / 2;
-      const color = piece ? muzzleColor(this.gd, piece.id) : EMPTY_STROKE;
-      const selected = same(this.confirmReplace, { kind: 'muzzle', i });
-      const rect = this.add
-        .rectangle(cx, y, MUZZLE_W, SLOT_H, piece ? color : MUZZLE_FILL, piece ? 0.28 : 1)
-        .setStrokeStyle(selected ? 4 : 2, selected ? 0xe0533d : color);
-      const label = this.text(
-        cx,
-        y,
-        piece ? `${muzzleDef(this.gd, piece.id).name}\n${levelText(this.gd, piece.level)}` : 'empty',
-        12,
-        piece ? UiColors.text : UiColors.textDim,
-        piece ? 'bold' : 'normal',
-      )
-        .setOrigin(0.5)
-        .setWordWrapWidth(MUZZLE_W - 8)
-        .setAlign('center');
-      this.root.add([rect, label]);
-      if (same(flash, { kind: 'muzzle', i })) this.flash(cx, y, MUZZLE_W, label);
-      this.makeSlotInteractive(rect, { kind: 'muzzle', i }, !!piece);
-      this.slots.push({ kind: 'muzzle', i, x: cx, w: MUZZLE_W, rect });
-      x += MUZZLE_W + MUZZLE_GAP;
-    });
+    for (const v of this.slots) {
+      this.makeSlotInteractive(v.rect, { kind: v.kind, i: v.i }, v.cartridge !== null);
+      if (same(flash, v)) this.land(v);
+    }
 
     const support = this.ctl.support();
     const perks = this.gd.supportPerks.filter((p) => (support[p.id] ?? 0) > 0);
@@ -483,9 +518,9 @@ export class LevelUpScene extends Phaser.Scene {
           UiColors.textDim,
         ).setOrigin(0.5),
       );
-    this.tip = this.text(GAME_WIDTH / 2, y + SLOT_H / 2 + 24, '', 16, UiColors.textDim, 'bold').setOrigin(
-      0.5,
-    );
+    this.tip = this.text(GAME_WIDTH / 2, BARREL_Y + SLOT_H / 2 + 30, '', 16, UiColors.textDim, 'bold')
+      .setOrigin(0.5)
+      .setStroke('#0b0c0f', 3);
     this.root.add(this.tip);
   }
 
@@ -507,13 +542,98 @@ export class LevelUpScene extends Phaser.Scene {
     });
   }
 
-  /** A merge or an upgrade: white flash over the slot and the label pops. */
-  private flash(x: number, y: number, w: number, label: Phaser.GameObjects.Text): void {
-    const glow = this.add.rectangle(x, y, w, SLOT_H, 0xffffff, 0.85);
-    this.root.add(glow);
-    this.tweens.add({ targets: glow, alpha: 0, duration: STEP_MS, ease: 'Quad.easeOut' });
-    label.setScale(1.5);
-    this.tweens.add({ targets: label, scale: 1, duration: STEP_MS, ease: 'Back.easeOut' });
+  /**
+   * Something landed in slot `v` (what, from `this.landing`): a new cartridge drops into its
+   * chamber and locks with a clack and a puff (an old one is ejected first); an upgrade spins the
+   * cartridge, lights a pip and flares the element's aura. Either way the slot flashes.
+   */
+  private land(v: SlotView): void {
+    const kind = this.landing?.kind ?? 'upgrade';
+    const old = this.landing?.old ?? null;
+    this.landing = null;
+    this.flash(v.x, BARREL_Y, v.w, v.label, v.color);
+    const c = v.cartridge;
+    if (!c) return;
+    if (kind === 'upgrade') {
+      this.tweens.add({ targets: c, scaleX: 0, duration: 90, yoyo: true, ease: 'Quad.easeIn' });
+      this.gun.burst(v, 3);
+      return;
+    }
+    if (old && v.kind === 'barrel') {
+      // The replaced module pops out of the top of the chamber.
+      const ghost = this.gun.makeCartridge(old.id, old.tier, v.w, SLOT_H).setPosition(v.x, BARREL_Y);
+      this.fx.add(ghost);
+      this.tweens.add({
+        targets: ghost,
+        y: BARREL_Y - 70,
+        angle: 25,
+        alpha: 0,
+        duration: 300,
+        ease: 'Quad.easeOut',
+        onComplete: () => ghost.destroy(),
+      });
+    }
+    const y = c.y;
+    c.y = y - 46;
+    c.setAlpha(0);
+    this.tweens.add({
+      targets: c,
+      y,
+      alpha: 1,
+      duration: 170,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.sfx.play('lock');
+        this.gun.lockPuff(v);
+        this.gun.burst(v, 2);
+        this.tweens.add({
+          targets: c,
+          scaleY: 0.82,
+          scaleX: 1.06,
+          duration: 60,
+          yoyo: true,
+          ease: 'Quad.easeOut',
+        });
+      },
+    });
+  }
+
+  /** A flash in the slot's colour, a ring that spreads out, sparks, and the label pops. */
+  private flash(x: number, y: number, w: number, label: Phaser.GameObjects.Text | null, color: number): void {
+    const glow = this.add.rectangle(x, y, w, SLOT_H, color, 0.9).setBlendMode(Phaser.BlendModes.ADD);
+    const white = this.add.rectangle(x, y, w, SLOT_H, 0xffffff, 0.6);
+    this.fx.add([glow, white]);
+    this.tweens.add({
+      targets: white,
+      alpha: 0,
+      duration: STEP_MS / 2,
+      ease: 'Quad.easeOut',
+      onComplete: () => white.destroy(),
+    });
+    this.tweens.add({
+      targets: glow,
+      alpha: 0,
+      duration: STEP_MS,
+      ease: 'Quad.easeOut',
+      onComplete: () => glow.destroy(),
+    });
+    const ring = this.add.rectangle(x, y, w, SLOT_H).setStrokeStyle(3, color);
+    this.fx.add(ring);
+    this.tweens.add({
+      targets: ring,
+      scaleX: 1.3,
+      scaleY: 1.7,
+      alpha: 0,
+      duration: STEP_MS + 100,
+      ease: 'Quad.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+    this.particles.burst('spark', x, y, 18, color);
+    this.particles.burst('ember', x, y - SLOT_H / 3, 8, color);
+    if (label) {
+      label.setScale(1.5);
+      this.tweens.add({ targets: label, scale: 1, duration: STEP_MS, ease: 'Back.easeOut' });
+    }
   }
 
   private showTip(s: string, color: string): void {
@@ -656,8 +776,10 @@ export class LevelUpScene extends Phaser.Scene {
 
     if (!d.moved) {
       // A plain click.
-      if (d.kind === 'card') this.choose(d.card);
-      else this.showSlotInfo({ kind: d.kind === 'module' ? 'barrel' : 'muzzle', i: d.from });
+      if (d.kind === 'card') {
+        this.flight = true;
+        this.choose(d.card);
+      } else this.showSlotInfo({ kind: d.kind === 'module' ? 'barrel' : 'muzzle', i: d.from });
       return;
     }
     const over = this.slotAt(p.x, p.y);
@@ -681,6 +803,7 @@ export class LevelUpScene extends Phaser.Scene {
       return;
     }
     if (d.kind !== 'card') return;
+    this.flight = false; // dropped on its slot: no flight
     if (d.card.type === 'module' || d.card.type === 'muzzle') this.dropCard(d.card, over);
     else if (d.card.type === 'mutation') {
       if (over.kind === 'barrel') this.applyNow(d.card);
@@ -689,7 +812,10 @@ export class LevelUpScene extends Phaser.Scene {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (this.animating) return;
+    if (this.animating) {
+      this.skipAnim?.();
+      return;
+    }
     if (this.placing) {
       // Number keys pick a slot of the card's row (1 = leftmost); a replace needs the key twice.
       const i = Number(e.key) - 1;
@@ -704,6 +830,7 @@ export class LevelUpScene extends Phaser.Scene {
       return;
     }
     const n = Number(e.key);
+    this.flight = true;
     if (this.ctl.path() === null) {
       const paths = this.ctl.paths();
       if (n >= 1 && n <= paths.length) this.pickPath(paths[n - 1]!.id);
@@ -725,16 +852,9 @@ export class LevelUpScene extends Phaser.Scene {
   private highlight(ref: SlotRef, on: boolean): void {
     const s = this.slots.find((v) => same(v, ref));
     if (!s) return;
-    const build = this.ctl.build();
-    let base = EMPTY_STROKE;
-    if (ref.kind === 'barrel') {
-      const slot = build.barrel[ref.i];
-      if (slot) base = modColor(this.gd, slot.id);
-    } else {
-      const piece = build.muzzle[ref.i];
-      if (piece) base = muzzleColor(this.gd, piece.id);
-    }
-    s.rect.setStrokeStyle(on ? 4 : 2, on ? 0xf2b632 : base);
+    // Off: back to nothing, or to red on the slot waiting for a replace confirmation.
+    const red = same(this.confirmReplace, ref);
+    s.rect.setStrokeStyle(4, on ? 0xf2b632 : 0xe0533d, on || red ? 1 : 0);
   }
 
   // ---------- actions ----------
@@ -760,10 +880,16 @@ export class LevelUpScene extends Phaser.Scene {
       }
       this.placing = null;
       this.confirmReplace = null;
-      this.sfx.play(ev.kind === 'upgrade' ? 'upgrade' : ev.kind === 'replace' ? 'replace' : 'place');
+      const sound = ev.kind === 'upgrade' ? 'upgrade' : ev.kind === 'replace' ? 'replace' : 'place';
+      const at = ev.kind === 'upgrade' ? ev.at : ref.i;
+      const color = muzzleColor(this.gd, card.muzzleId);
+      const fly = this.launch(card, this.slotPos('muzzle', at), color);
       this.ctl.pick(card, ref.i);
-      if (ev.kind === 'upgrade') this.playFlash({ kind: 'muzzle', i: ev.at }, () => this.afterPick());
-      else this.afterPick();
+      this.later(fly, () => {
+        this.sfx.play(sound);
+        this.landing = { kind: ev.kind === 'upgrade' ? 'upgrade' : 'place', old: null };
+        this.playFlash({ kind: 'muzzle', i: at }, () => this.afterPick());
+      });
       return;
     }
     const preview = this.ctl.previewPlace(ref.i, card.modId);
@@ -779,10 +905,35 @@ export class LevelUpScene extends Phaser.Scene {
     }
     this.placing = null;
     this.confirmReplace = null;
+    const at = preview.find((e) => e.kind !== 'mutate')?.at ?? ref.i;
+    const fly = this.launch(card, this.slotPos('barrel', at), modColor(this.gd, card.modId));
     const events = this.ctl.pick(card, ref.i);
     const kind = events[0]?.kind;
-    this.sfx.play(kind === 'upgrade' ? 'upgrade' : kind === 'replace' ? 'replace' : 'place');
-    this.play(events, () => this.afterPick());
+    this.later(fly, () => {
+      this.sfx.play(kind === 'upgrade' ? 'upgrade' : kind === 'replace' ? 'replace' : 'place');
+      this.play(events, () => this.afterPick());
+    });
+  }
+
+  /**
+   * The hand leaves for a pick of `card`: it flies to `to` when it was clicked or keyed (not when
+   * it was dropped there). Returns the flight time; input stays blocked from now on.
+   */
+  private launch(card: Card, to: { x: number; y: number } | null, color: number): number {
+    const fly = this.flight && to !== null;
+    this.flight = false;
+    this.animating = true;
+    const ms = this.releaseViews(this.viewIndex(card), fly ? to : null, color);
+    this.handGone = !this.ctl.palette; // the workbench palette stays
+    if (ms > 0) this.sfx.play('deal');
+    return ms;
+  }
+
+  /** Run `fn` after `ms` (now when 0), with input blocked until then. */
+  private later(ms: number, fn: () => void): void {
+    this.animating = true;
+    if (ms <= 0) fn();
+    else this.time.delayedCall(ms, fn);
   }
 
   /** Continue in click mode: click (or press) the same slot again to confirm the replace. */
@@ -797,50 +948,226 @@ export class LevelUpScene extends Phaser.Scene {
     else this.showSlotInfo(ref);
   }
 
-  /** A card that needs no slot (an upgrade or a Mutation): apply it, flash what changed. */
+  /** A card that needs no slot (an upgrade, a Mutation or a perk): apply it, show what changed. */
   private applyNow(card: Card): void {
     this.placing = null;
     this.confirmReplace = null;
+    const color = describeCard(this.gd, card, this.ctl.build()).color;
     if (card.type === 'muzzle') {
       const at = this.ctl.build().muzzle.findIndex((s) => s?.id === card.muzzleId);
-      this.sfx.play('upgrade');
+      const fly = this.launch(card, this.slotPos('muzzle', at), color);
       this.ctl.pick(card);
-      this.playFlash({ kind: 'muzzle', i: at }, () => this.afterPick());
+      this.later(fly, () => {
+        this.sfx.play('upgrade');
+        this.landing = { kind: 'upgrade', old: null };
+        this.playFlash({ kind: 'muzzle', i: at }, () => this.afterPick());
+      });
       return;
     }
-    if (card.type !== 'module' && card.type !== 'mutation') {
+    if (card.type === 'mutation') {
+      const before = this.ctl.build().barrel.map((s) => (s ? { ...s } : null));
+      this.launch(card, null, color);
+      const ev = this.ctl.pick(card).find((e) => e.kind === 'mutate');
+      if (ev) this.playMutation(ev, before, () => this.afterPick());
+      else this.finishAnim(() => this.afterPick());
+      return;
+    }
+    if (card.type !== 'module') {
+      // A perk or a buff: nothing on the gun changes. The card pops, then the screen moves on.
       this.sfx.play('select');
+      this.launch(card, null, color);
       this.ctl.pick(card);
-      this.afterPick();
+      recordUiFx(this, 'pick');
+      this.time.delayedCall(FLY_MS, () => this.finishAnim(() => this.afterPick()));
       return;
     }
-    this.sfx.play(card.type === 'mutation' ? 'mutate' : 'upgrade');
-    this.play(this.ctl.pick(card), () => this.afterPick());
+    const at = this.ctl.build().barrel.findIndex((s) => s?.id === card.modId);
+    const fly = this.launch(card, at >= 0 ? this.slotPos('barrel', at) : null, color);
+    const events = this.ctl.pick(card);
+    this.later(fly, () => {
+      this.sfx.play('upgrade');
+      this.play(events, () => this.afterPick());
+    });
   }
 
-  /** An upgrade or a mutation: flash the slot once, then `done`. Anything else: `done` at once. */
+  private finishAnim(done: () => void): void {
+    this.animating = false;
+    this.skipAnim = null;
+    done();
+  }
+
+  /** Something landed on the barrel: flash its slot, then `done`. Nothing landed: `done` at once. */
   private play(steps: FusionEvent[], done: () => void): void {
-    const ev = steps.find((e) => e.kind === 'upgrade' || e.kind === 'mutate');
+    const ev = steps.find((e) => e.kind !== 'mutate') ?? steps[0];
     if (!ev) {
-      done();
+      this.finishAnim(done);
       return;
     }
-    this.render(ev.after, { kind: 'barrel', i: ev.at });
+    recordUiFx(this, 'pick');
     this.animating = true;
-    this.time.delayedCall(STEP_MS + 120, () => {
-      this.animating = false;
-      done();
-    });
+    this.landing = { kind: ev.kind, old: ev.kind === 'replace' ? ev.old : null };
+    this.render(ev.after, { kind: 'barrel', i: ev.at });
+    this.time.delayedCall(STEP_MS + 120, () => this.finishAnim(done));
   }
 
-  /** A muzzle upgrade: flash the slot once, then `done`. */
+  /** A muzzle piece landed: flash its slot, then `done`. */
   private playFlash(ref: SlotRef, done: () => void): void {
-    this.render(undefined, ref);
+    recordUiFx(this, 'pick');
     this.animating = true;
-    this.time.delayedCall(STEP_MS + 80, () => {
-      this.animating = false;
-      done();
-    });
+    this.render(undefined, ref);
+    this.time.delayedCall(STEP_MS + 80, () => this.finishAnim(done));
+  }
+
+  /**
+   * A Mutation: the two parents charge up in their colours, fly together as two orbs, and fuse
+   * into the hybrid with a flash, a burst and a banner. A key or a click skips to the end.
+   */
+  private playMutation(
+    ev: Extract<FusionEvent, { kind: 'mutate' }>,
+    before: readonly (ModSlot | null)[],
+    done: () => void,
+  ): void {
+    recordUiFx(this, 'mutation');
+    this.animating = true;
+    this.render(before);
+    const pa = this.slotPos('barrel', ev.at)!;
+    const pb = this.slotPos('barrel', ev.from)!;
+    const wa = this.slots.find((v) => v.kind === 'barrel' && v.i === ev.at)?.w ?? 100;
+    const ca = modColor(this.gd, ev.a.id);
+    const cb = modColor(this.gd, ev.b.id);
+    const ch = modColor(this.gd, ev.result.id);
+    const timers: Phaser.Time.TimerEvent[] = [];
+    const temp: Phaser.GameObjects.GameObject[] = [];
+    let landed = false;
+    let ended = false;
+
+    // 1. Charge: both parents pulse in their colours, embers rise.
+    this.sfx.play('charge');
+    for (const [p, c] of [
+      [pa, ca],
+      [pb, cb],
+    ] as const) {
+      const pulse = this.add.rectangle(p.x, p.y, wa, SLOT_H, c, 0).setBlendMode(Phaser.BlendModes.ADD);
+      this.fx.add(pulse);
+      temp.push(pulse);
+      this.tweens.add({ targets: pulse, fillAlpha: 0.6, duration: MUTATE_CHARGE_MS / 2, yoyo: true });
+      for (let k = 0; k < 3; k++)
+        timers.push(
+          this.time.delayedCall(k * 110, () => this.particles.burst('ember', p.x, p.y - SLOT_H / 3, 5, c)),
+        );
+    }
+
+    // 2. Two orbs arc up and into the first parent's slot.
+    const parents = this.slots.filter((v) => v.kind === 'barrel' && (v.i === ev.at || v.i === ev.from));
+    timers.push(
+      this.time.delayedCall(MUTATE_CHARGE_MS, () => {
+        // The parents' cartridges lift out of their chambers and become the orbs.
+        for (const v of parents)
+          if (v.cartridge)
+            this.tweens.add({
+              targets: v.cartridge,
+              y: BARREL_Y - 24,
+              scale: 0.3,
+              alpha: 0,
+              duration: 160,
+              ease: 'Quad.easeIn',
+            });
+        for (const [p, c] of [
+          [pa, ca],
+          [pb, cb],
+        ] as const) {
+          const orb = this.add
+            .image(p.x, p.y, TextureKeys.fxDot)
+            .setTint(c)
+            .setScale(2.2)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          this.fx.add(orb);
+          temp.push(orb);
+          const cx = (p.x + pa.x) / 2;
+          const cy = BARREL_Y - 150;
+          const path = { t: 0 };
+          this.tweens.add({
+            targets: path,
+            t: 1,
+            duration: MUTATE_FLY_MS,
+            ease: 'Cubic.easeIn',
+            onUpdate: () => {
+              const t = path.t;
+              const u = 1 - t;
+              orb.setPosition(
+                u * u * p.x + 2 * u * t * cx + t * t * pa.x,
+                u * u * p.y + 2 * u * t * cy + t * t * pa.y,
+              );
+              this.particles.burst('ember', orb.x, orb.y, 1, c);
+            },
+          });
+        }
+      }),
+    );
+
+    // 3. The fuse: the hybrid lands with a flash, rings, a burst and its name.
+    const land = (effects: boolean) => {
+      if (landed) return;
+      landed = true;
+      for (const o of temp) o.destroy();
+      temp.length = 0;
+      this.landing = { kind: 'mutate', old: null };
+      this.render(ev.after, effects ? { kind: 'barrel', i: ev.at } : null);
+      if (!effects) return;
+      this.sfx.play('impact');
+      this.sfx.play('mutate');
+      this.particles.burst('spark', pa.x, pa.y, 40, ch);
+      this.particles.burst('ember', pa.x, pa.y, 18, ch);
+      this.particles.burst('spark', pb.x, pb.y, 12, cb);
+      for (const [scale, delay] of [
+        [2.2, 0],
+        [3.2, 90],
+      ] as const) {
+        const ring = this.add.circle(pa.x, pa.y, SLOT_H / 2).setStrokeStyle(4, ch);
+        this.fx.add(ring);
+        this.tweens.add({
+          targets: ring,
+          scale,
+          alpha: 0,
+          delay,
+          duration: 420,
+          ease: 'Quad.easeOut',
+          onComplete: () => ring.destroy(),
+        });
+      }
+      const white = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, ch, 0.22);
+      this.fx.add(white);
+      this.tweens.add({ targets: white, alpha: 0, duration: 260, onComplete: () => white.destroy() });
+      if (shakeAllowed(this)) this.cameras.main.shake(180, 0.006);
+      this.showMutationBanner(ev, ch);
+    };
+    timers.push(this.time.delayedCall(MUTATE_CHARGE_MS + MUTATE_FLY_MS, () => land(true)));
+
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      for (const t of timers) t.remove(false);
+      if (!landed) land(false);
+      this.fx.removeAll(true);
+      this.finishAnim(done);
+    };
+    timers.push(this.time.delayedCall(MUTATE_CHARGE_MS + MUTATE_FLY_MS + MUTATE_HOLD_MS, end));
+    this.skipAnim = end;
+  }
+
+  /** "MUTATION / Plasma / Ember Shot + Thunder Spark", popping in over the hand. */
+  private showMutationBanner(ev: Extract<FusionEvent, { kind: 'mutate' }>, color: number): void {
+    const name = (id: string) => modDef(this.gd, id).name;
+    const banner = this.add.container(GAME_WIDTH / 2, CARD_Y + 20, [
+      this.add.rectangle(0, 0, 560, 120, 0x111317, 0.92).setStrokeStyle(3, color),
+      this.text(0, -36, 'MUTATION', 15, UiColors.accent, 'bold').setOrigin(0.5),
+      this.text(0, 0, name(ev.result.id), 38, css(color), 'bold').setOrigin(0.5),
+      this.text(0, 36, `${name(ev.a.id)}  +  ${name(ev.b.id)}`, 15, UiColors.textDim).setOrigin(0.5),
+    ]);
+    this.fx.add(banner);
+    banner.setScale(0.6).setAlpha(0);
+    this.tweens.add({ targets: banner, scale: 1, alpha: 1, duration: 260, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: banner, alpha: 0, delay: MUTATE_HOLD_MS - 160, duration: 150 });
   }
 
   /**
@@ -874,6 +1201,7 @@ export class LevelUpScene extends Phaser.Scene {
   }
 
   private afterPick(): void {
+    this.handGone = false;
     if (this.ctl.hasMore()) this.render();
     else this.closeScreen();
   }

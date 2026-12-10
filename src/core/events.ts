@@ -38,6 +38,11 @@ export interface GameEvents {
   'weapon:reload': { ammo: number; magSize: number };
   /** Reload finished; the magazine is full. */
   'weapon:reloaded': { ammo: number; magSize: number };
+  /**
+   * A level-up card was taken (any type). `mutation`: it was a Mutation, `hybridId` its result
+   * (null otherwise). The run shows a pulse on the player when it resumes.
+   */
+  'card:picked': { cardType: string; mutation: boolean; hybridId: string | null };
   /** A module card was placed; `fused` = it fused (tier is the result's). */
   'mod:applied': { modId: string; slot: number; tier: number; fused: boolean };
   /** Every damage instance on an enemy (damage numbers, hit flash, hit sound, DPS meter). `uid`: Enemy.uid. */

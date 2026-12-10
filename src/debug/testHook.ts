@@ -12,6 +12,7 @@ import type { FissionUpgrade } from '../systems/fission';
 import type { ChestChoice, ChestKind, Equipment } from '../systems/items';
 import type { PlayerStats } from '../systems/stats';
 import type { LevelUpScene } from '../scenes/LevelUpScene';
+import { readUiFx } from '../ui/juice';
 import type { DamageShare } from '../systems/damageLog';
 import { freshSave, type SaveSystem, type SaveV1, type Settings } from '../systems/save';
 
@@ -142,6 +143,8 @@ export interface SvanTestHook {
    * `busy` while a merge or upgrade animation plays (drops are ignored until it ends).
    */
   levelUpSlots(): { y: number; barrel: number[]; muzzle: number[]; busy: boolean } | null;
+  /** The last UI animation that played (a pick landing, a Mutation, a chest pick) and how many so far. */
+  uiFx(): { last: 'pick' | 'mutation' | 'chest' | null; count: number };
   /** The save (MetaState): read it, give silver, change settings, wipe it. */
   meta?: {
     state(): SaveV1;
@@ -182,6 +185,7 @@ export function installTestHook(game: Phaser.Game): void {
       if (!game.scene.isActive(SceneKeys.LevelUp)) return null;
       return (game.scene.getScene(SceneKeys.LevelUp) as LevelUpScene).slotCenters();
     },
+    uiFx: () => readUiFx(game),
     startRun: (gunId, seed = 1) => {
       for (const s of game.scene.getScenes(true)) game.scene.stop(s.sys.settings.key);
       game.scene.start(SceneKeys.Game, { gunId, seed });

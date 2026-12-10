@@ -50,6 +50,11 @@ export const SFX_NAMES = [
   'replace',
   'error',
   'reroll',
+  'hover',
+  'deal',
+  'charge',
+  'impact',
+  'lock',
 ] as const;
 export type SfxName = (typeof SFX_NAMES)[number];
 
@@ -68,6 +73,8 @@ const MIN_GAP: Partial<Record<SfxName, number>> = {
   spread: 90,
   enemyShot: 70,
   click: 40,
+  hover: 60,
+  deal: 50,
 };
 
 /** Sounds whose pitch varies a little on each play (cosmetic). */
@@ -280,6 +287,33 @@ export class Sfx {
       case 'reroll':
         this.noise(0.1, 0.08, 4000, 'highpass');
         this.tone(700, 1300, 0.12, 'triangle', 0.05);
+        break;
+      case 'hover':
+        // A soft tick, quiet enough to run over a row of buttons.
+        this.tone(1400, 1700, 0.018, 'sine', 0.022);
+        break;
+      case 'deal':
+        // A card sliding in: a short airy swish.
+        this.noise(0.08, 0.06, 3200, 'bandpass');
+        this.tone(500, 760, 0.05, 'sine', 0.02);
+        break;
+      case 'charge':
+        // The mutation building up: two rising detuned tones under a hiss.
+        this.tone(140, 620, 0.42, 'sawtooth', 0.035);
+        this.tone(147, 660, 0.42, 'triangle', 0.04);
+        this.noise(0.4, 0.05, 2600, 'bandpass');
+        break;
+      case 'lock':
+        // A cartridge clamping into its chamber: a metallic clack.
+        this.noise(0.05, 0.16, 3200, 'bandpass');
+        this.tone(1250, 900, 0.035, 'square', 0.04);
+        this.tone(240, 140, 0.06, 'triangle', 0.08, 0.02);
+        break;
+      case 'impact':
+        // The fuse: a deep thump with a bright crack on top.
+        this.noise(0.22, 0.26, 1200);
+        this.tone(110, 40, 0.3, 'sine', 0.22);
+        this.tone(1800, 900, 0.08, 'square', 0.03);
         break;
     }
   }

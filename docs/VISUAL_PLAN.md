@@ -76,7 +76,31 @@ Each stage is one or a few commits on `visual-polish`, playable on its own.
 - [ ] Boss silhouette with an aura and a ground shadow; a cracking-ground entrance
 - [ ] Phase change: a screen flash, a shockwave and a colour shift
 - [ ] Slam rings and boulder marks restyled (cracked ground, dust)
-- [ ] Level-up and chest moments: a burst around the player before the screen opens
+- [x] Level-up and chest moments: a burst around the player before the screen opens (done in V5)
+
+### V5 · UI juice: tactile screens (2026-12-10, with the user)
+
+- [x] **Press feel** on every button (`ui/juice.ts` `makePressable`): grows on hover with a soft tick, squashes while held, springs back on release with the click; a release only counts if the press started there
+- [x] **Cards** (`ui/card.ts` `createCardFrame`): shadow, coloured band, a face that lifts on hover and sinks when pressed; the hit area never moves (test and touch positions stay put). Level-up cards and paths, chest cards, gun select
+- [x] **Entrances:** level-up hands deal in (also after a reroll), chest cards flip open, gun cards deal in, menu and pause buttons pop in, overlay dims fade in
+- [x] **Picks:** the card flies into its slot, the slot flashes in the module's colour with a ring and sparks; perks pop and burst; chest picks pop with a rarity burst, rare and legendary cards sparkle; market buys pop the level and the silver
+- [x] **Mutation animation** (~1.2 s, a key or click skips): the parents charge in their colours, fly together as two orbs, the hybrid lands with a flash, rings, a burst, a light shake and a MUTATION banner
+- [x] **In the world:** a gold burst around the player on level-up, and a pulse in the pick's colour (the hybrid's for a Mutation) when the run resumes (`card:picked` event)
+- New sounds: `hover`, `deal`, `charge`, `impact`
+
+### V5c · Equipment: the dressed Svan (2026-12-10, with the user)
+
+- [x] **Paper doll** (`scenes/gear/PaperDoll.ts`, build sheet): the Svan from the front (beard, moustache, shirt, trousers) wearing what is equipped in its rarity colour: Svan hat with its cross, cloak behind the shoulders, chokha with gazyri and a belt, rings on his hands, boots; bare where a slot is empty
+- [x] **Frames** around him: drawn gear icons (`scenes/gear/gearArt.ts`), rarity stroke and glow, item name, level and rarity, a line to the body part; hover lights the frame, the line and the body part
+- [x] **Element gear** gives off its element on the body (`ui/gearStyle.ts`, unit tested; `scenes/fx/AuraEmitter.ts`, shared with the gun); legendaries pulse and shimmer gold
+- [x] **Chest screen:** the equipment strip uses the same frames and icons (`GearStrip`); each choice card shows the piece's icon; a pick drops the piece into its strip slot with a clack
+
+### V5b · The drawn gun (2026-12-10, with the user)
+
+- [x] **Gun view** (`scenes/gun/GunView.ts`, level-up screen and build sheet): a walnut stock with the Core, a metal barrel with a recessed chamber per slot, a muzzle tube with a collar per piece and a crown; slot centres unchanged
+- [x] **Cartridges:** modules sit in their chambers as glowing capsules with brass caps and level pips; level III pulses
+- [x] **Element auras** (`ui/moduleStyle.ts`, unit tested): Ember flames, Venom drips, Frost mist and glints, Thunder sparks and arcs; hybrids both parents' (Plasma = embers + arcs); grey modules a metal gleam. Stronger per level, halved with "Reduce effects"
+- [x] **Slotting in:** a new module drops into its chamber and locks with a clack (`lock`) and a puff; a replaced one pops out; an upgrade spins the cartridge and flares its aura; in a Mutation the parents lift out as the orbs and the hybrid slams in
 
 ## Testing
 

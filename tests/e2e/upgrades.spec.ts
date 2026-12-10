@@ -18,12 +18,18 @@ const picked = (page: Page) => page.evaluate(() => window.__svan!.run!.state().c
  * full it asks for a slot: '1' picks slot 1, and the replace asks for '1' once more.
  */
 async function pickFirst(page: Page): Promise<void> {
+  await notBusy(page);
   const before = await picked(page);
   for (let i = 0; i < 5 && (await picked(page)) === before; i++) {
     await page.keyboard.press('1');
     await page.waitForTimeout(80);
   }
   expect(await picked(page)).toBe(before + 1);
+}
+
+/** Wait out the pick animation still landing on the level-up screen (input is ignored meanwhile). */
+async function notBusy(page: Page): Promise<void> {
+  await page.waitForFunction(() => !window.__svan!.levelUpSlots()?.busy, null, { timeout: 5_000 });
 }
 
 /** Drag with the mouse between two game points, in small steps like a hand would. */
@@ -144,6 +150,10 @@ test('a Mutation card names its hybrid and applies on click, wherever the two el
   await page.waitForTimeout(150);
   await page.screenshot({ path: test.info().outputPath('mutation-card.png') });
   await page.keyboard.press('1');
+  // The mutation animation plays (input waits), and a key press skips straight to the end.
+  expect(await page.evaluate(() => window.__svan!.levelUpSlots()?.busy)).toBe(true);
+  expect(await page.evaluate(() => window.__svan!.uiFx().last)).toBe('mutation');
+  await page.keyboard.press('Space');
   await levelUpClosed(page);
   const build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
   expect(build.barrel[0]).toEqual({ id: 'plasma', tier: 1 });
@@ -240,9 +250,14 @@ test('kills drop scrap that flies to the player; an elite drops a chest of gear'
   while (Date.now() < deadline) {
     const s = await runState(page);
     if (s.itemsTaken >= 1 && s.level >= 2 && !s.levelUpOpen && !s.chestOpen) break;
-    const scenes = await page.evaluate(() => window.__svan!.activeScenes());
-    if (scenes.includes('levelUp')) await pickFirst(page);
-    else if (scenes.includes('chest')) await page.keyboard.press('1');
+    // One read: the level-up screen is open and waiting for a pick (not still playing the last
+    // one out or closing, which ignores keys).
+    const { levelUp, chest } = await page.evaluate(() => ({
+      levelUp: window.__svan!.levelUpSlots()?.busy === false,
+      chest: window.__svan!.activeScenes().includes('chest'),
+    }));
+    if (levelUp) await pickFirst(page);
+    else if (chest) await page.keyboard.press('1');
     await page.waitForTimeout(150);
   }
   expect((await runState(page)).itemsTaken).toBe(1);
