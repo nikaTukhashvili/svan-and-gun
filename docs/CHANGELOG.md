@@ -12,6 +12,46 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+### Results, build sheet, level-up and chest screens in the framed style (VISUAL_PLAN V5g)
+
+The user asked to finish the visual polish on every remaining old screen, so the whole game shares one look.
+
+- **Cards** (`ui/card.ts`, level-up paths and cards, chest cards): a dark walnut plate with cut corners, a top sheen, the card's colour (module, path or rarity) as the border, band, inner rule and corner diamonds; the hover glow and the selection ring follow the cut corners. Card text and titles use the serif and the cream and gold palette; the level-up, workbench and chest titles are gold; the overlays dim with a warm dark instead of black; the mutation banner and the chest's compare box are warm too. The workbench's Done and the placing screen's Back are framed buttons.
+- **Equipment frames** (`PaperDoll`, `GearStrip`): walnut panels and warm empty slots instead of cool grey, on the build sheet and the chest screen.
+- **Results** (`ResultsScene`): the valley behind (darker and red-tinged after a defeat), the outcome as a gold title (red after a defeat) with the ornament, the score counting up with a NEW BEST pill, and three framed panels: the run with the silver earned (total with its coin), the final gun drawn with what sits in each slot, and the damage as animated bars (`damageRows` in `ui/damageText.ts`). Retry and Main menu are framed buttons side by side.
+- **Build sheet** (`BuildSheetScene`): a gold title and framed panels for the equipment, stats and damage, gear and orbs, and the gun; a framed Close button.
+- The old flat button (`ui/button.ts`) is gone: every screen uses the framed button now.
+- Settings rows reordered (Screen shake moved up) so Auto-fire and Controls sit where the e2e tests click.
+- Tests: e2e `boss.spec.ts` clicks the new Retry position; all e2e specs and 314 unit tests pass.
+
+### High scores and settings in the same framed style (VISUAL_PLAN V5f)
+
+The user asked for the last two plain screens to match the rest, for consistency.
+
+- **High scores** (`HighScoreScene`): the valley behind, the gold title with its ornament, a framed table with a gold header rule; ranks are diamonds, gold, silver and bronze for the top three; the best run glows; Victory in green, Defeat in red; an empty table says "No runs yet. Go take the tower back."
+- **Settings** (`SettingsScene`): the same title and a framed panel of rows. A toggle row changes on a click anywhere on it and shows its value in a pill (gold when on); the two volumes have − and + and a ten-segment bar whose segments can be clicked. Over the pause menu it sits on a dark wash instead of the valley. The Auto-fire row stays where the e2e test clicks.
+- Shared: `addValleyBackdrop` (`scenes/art/menuBackdrop.ts`) for the market, gun select, high scores and settings, and `createScreenTitle` (`ui/theme.ts`); framed buttons can leave out their end diamonds (`ends: false`) for small − and + buttons.
+- Tests: e2e `meta.spec.ts` (settings saved, market, gun select), `smoke.spec.ts` and `boss.spec.ts` (pause) pass unchanged.
+
+### Village market as a market stall; gun select simplified with drawn guns and a Details panel (VISUAL_PLAN V5e)
+
+The user found the market plain (a table of rows) and the gun select "kinda cheap" (stat lists in flat cards), and asked for gun select to show the guns and how they differ, with the detailed stats behind a separate button.
+
+- **Village market** (`MarketScene`): a market stall at dusk: the menu's valley behind (darkened), a striped awning with a scalloped edge, posts with glowing lanterns, a hanging signboard and a plank counter (`scenes/art/marketArt.ts`). Each buff is a ware card (5 × 2) with a drawn icon in its colour (heart, shield, boot, cartridges, flame, magnet, regen heart, cog, dice, feather), level pips, what it gives now, what the next level adds, and a framed Buy button with the price (dimmed and refusing with a shake when you can't afford it, MAXED when full). A buy pops the pips and the silver with a burst. **Refund all now asks for a second click** within 3 s. Texts in `ui/marketText.ts`.
+- **Gun select** (`GunSelectScene`): three framed cards, each with a drawn side view of the gun (`scenes/art/gunArt.ts`: the long Svan rifle with silver bands, the sawn-off double barrel with two hammers, the patched Scrap SMG with its wire stock and long magazine), the name and role, three bars for how it differs (power = damage × pellets, fire rate, range, each against the best gun; `ui/gunCompare.ts`), its trait and what sets it apart. A click or 1–3 still starts the run at once. **Details** (button or Tab) opens a panel with every gun's full stats side by side; Tab, Esc or a click outside closes it.
+- The silver plate is shared by the menu, the market and gun select (`ui/silverPlate.ts`); framed buttons got `setLabel`.
+- Tests: `tests/unit/marketText.test.ts`, `tests/unit/gunCompare.test.ts`; e2e `meta.spec.ts` clicks the first ware card's Buy button.
+
+### Main menu and pause screen restyled; select, then confirm on level-up and chest cards (VISUAL_PLAN V5d)
+
+The user found the main menu and pause screen too simple ("prototype vibes"), and asked for a confirm step on card picks so a stray click from the fight never takes a card.
+
+- **Main menu** (`MenuScene`): a drawn Upper Svaneti valley at dusk (`scenes/art/menuBackdrop.ts`): indigo-to-amber sky with stars and a low sun, snowy far peaks, a ridge with Svan towers and houses whose windows flicker, a dark knoll with pines and the Svan with his rifle. Four baked layers move with the pointer (parallax); mist drifts and leaves fall (both off with "Reduce effects" and `?lite`). A gold serif title (SVAN *and* GUN) settles in over an ornament with the Svan cross; silver sits in a framed plate with its coin. The "Phase 1 prototype" footer is now "Early build".
+- **Pause** (`PauseScene`): a framed walnut-and-gold panel over a darker rim, a gold PAUSED title, the run so far (time, level, kills, silver; new optional `PauseController.stats`), framed buttons; Quit run turns red when focused.
+- **Framed buttons** (`ui/menuButton.ts`, `ui/theme.ts`): cut corners, a gold double border, diamonds that slide out on focus, key hints. `menuNav` adds Up/Down (W/S) focus and Enter/Space on the menu and the pause screen; hovering moves the focus. Button centres are unchanged (tests and touch click the same spots).
+- **Select, then confirm** (level-up paths and cards, chest cards): a click or a number only selects (the card lifts inside a pulsing gold ring with a SELECTED tag); the Confirm button, Enter/Space, or the same number again takes it. Dragging a card onto the gun still takes it at once (already deliberate); the Training Ground workbench is unchanged. Reroll is a framed button beside Confirm. Decided with the user 2026-12-10: level-up and chest only (gun select keeps one click), and number keys select too.
+- Tests: e2e `upgrades.spec.ts` (a selection alone takes nothing; Confirm by mouse on the paths, Enter and the repeated number on cards) and `items.spec.ts` (chest: select, then Enter or the key again); `tests/perf/profile.spec.ts` presses more often to get through the two-step picks.
+
 ### Equipment overhaul: the dressed Svan paper doll, gear icons, element auras (VISUAL_PLAN V5c)
 
 The user found the equipment view plain (a grey silhouette among text boxes on the build sheet, a row of text boxes on the chest screen).

@@ -24,7 +24,7 @@ test('a market buff is saved, survives a reload, and changes the next run', asyn
   await page.evaluate(() => window.__svan!.meta!.setSilver(200));
   await clickGame(page, GAME_WIDTH / 2, 410); // Market
   await page.waitForFunction(() => window.__svan!.activeScenes().includes('market'));
-  await clickGame(page, 1020, 123); // Buy, first row: Max HP (50 silver)
+  await clickGame(page, 172, 382); // Buy on the first ware card: Max HP (50 silver)
   await page.screenshot({ path: test.info().outputPath('market.png') });
   expect(await meta(page)).toMatchObject({ silver: 150, buffLevels: { max_hp: 1 } });
 

@@ -34,7 +34,7 @@ test('the Devi Chieftain comes out at 5:30, spawns halve, phases change, killing
   });
   await page.screenshot({ path: test.info().outputPath('results-victory.png') });
 
-  await clickGame(page, 700 + 90, 560); // Retry
+  await clickGame(page, 640 - 160, 652); // Retry
   await page.waitForFunction(() => window.__svan!.activeScenes().includes('game'));
   expect(errors).toEqual([]);
 });

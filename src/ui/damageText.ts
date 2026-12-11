@@ -25,11 +25,20 @@ export const damageSourceLabel = (source: DamageSource, gunName: string): string
  */
 export function damageLines(shares: readonly DamageShare[], gunName: string, max = 6): string[] {
   const pct = (v: number) => `${Math.round(v * 100)}%`.padStart(4);
+  return damageRows(shares, gunName, max).map((r) => `${pct(r.share)}  ${r.label}`);
+}
+
+/** The same breakdown as rows (label and share 0..1), for drawing bars (results screen). */
+export function damageRows(
+  shares: readonly DamageShare[],
+  gunName: string,
+  max = 6,
+): { label: string; share: number }[] {
   const shown = shares.length > max ? shares.slice(0, max - 1) : shares;
-  const lines = shown.map((s) => `${pct(s.share)}  ${damageSourceLabel(s.source, gunName)}`);
+  const rows = shown.map((s) => ({ label: damageSourceLabel(s.source, gunName), share: s.share }));
   if (shares.length > max) {
     const rest = shares.slice(max - 1).reduce((sum, s) => sum + s.share, 0);
-    lines.push(`${pct(rest)}  everything else`);
+    rows.push({ label: 'everything else', share: rest });
   }
-  return lines;
+  return rows;
 }

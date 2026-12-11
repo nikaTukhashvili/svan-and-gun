@@ -1163,6 +1163,12 @@ export class GameScene extends Phaser.Scene {
         this.scene.resume();
       },
       settings: () => this.scene.launch(SceneKeys.Settings, { overlay: true }),
+      stats: () => ({
+        timeSec: this.run.timeSec,
+        level: this.progression.level,
+        kills: this.run.kills,
+        silver: this.run.silver,
+      }),
       quit: () => {
         this.pauseOpen = false;
         this.scene.resume();

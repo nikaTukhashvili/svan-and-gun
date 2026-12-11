@@ -14,13 +14,14 @@ const levelUpClosed = (page: Page) =>
 const picked = (page: Page) => page.evaluate(() => window.__svan!.run!.state().cardsPicked);
 
 /**
- * Take path 1, then card 1. A new module or piece goes into the first empty slot; with its row
- * full it asks for a slot: '1' picks slot 1, and the replace asks for '1' once more.
+ * Take path 1, then card 1. A number selects and the same number again confirms (path, then
+ * card). A new module or piece goes into the first empty slot; with its row full it asks for a
+ * slot: '1' picks slot 1, and the replace asks for '1' once more.
  */
 async function pickFirst(page: Page): Promise<void> {
   await notBusy(page);
   const before = await picked(page);
-  for (let i = 0; i < 5 && (await picked(page)) === before; i++) {
+  for (let i = 0; i < 8 && (await picked(page)) === before; i++) {
     await page.keyboard.press('1');
     await page.waitForTimeout(80);
   }
@@ -101,7 +102,11 @@ test('a level-up first asks for a path (Gods or Gunsmith), then shows its cards'
   await page.waitForTimeout(150);
   await page.screenshot({ path: test.info().outputPath('level-up-paths.png') });
   const gunsmith = await gamePoint(page, 640 + 255, 275);
-  await page.mouse.click(gunsmith.x, gunsmith.y); // the right panel: Gunsmith
+  await page.mouse.click(gunsmith.x, gunsmith.y); // the right panel: Gunsmith (only selects it)
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__svan!.activeScenes().includes('levelUp'))).toBe(true);
+  const confirm = await gamePoint(page, 640, 275 + 150 + 42);
+  await page.mouse.click(confirm.x, confirm.y); // Confirm
   await page.waitForTimeout(150);
   await page.screenshot({ path: test.info().outputPath('level-up-gunsmith-cards.png') });
   expect(await picked(page)).toBe(0); // choosing a path is not a pick
@@ -124,7 +129,10 @@ test('an upgrade card applies on click: the module in the barrel goes up a level
   await levelUpOpen(page);
   await page.waitForTimeout(150);
   await page.screenshot({ path: test.info().outputPath('upgrade-card.png') });
-  await page.keyboard.press('1');
+  await page.keyboard.press('1'); // selects
+  await page.waitForTimeout(100);
+  expect(await picked(page), 'a selection alone takes nothing').toBe(0);
+  await page.keyboard.press('Enter');
   await levelUpClosed(page);
   const build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
   expect(build.barrel[3]).toEqual({ id: 'ember_shot', tier: 3 });
@@ -150,6 +158,7 @@ test('a Mutation card names its hybrid and applies on click, wherever the two el
   await page.waitForTimeout(150);
   await page.screenshot({ path: test.info().outputPath('mutation-card.png') });
   await page.keyboard.press('1');
+  await page.keyboard.press('1'); // the same number again confirms
   // The mutation animation plays (input waits), and a key press skips straight to the end.
   expect(await page.evaluate(() => window.__svan!.levelUpSlots()?.busy)).toBe(true);
   expect(await page.evaluate(() => window.__svan!.uiFx().last)).toBe('mutation');
@@ -176,6 +185,7 @@ test('a new module clicked fills the first empty slot; dragged onto a module it 
   });
   await levelUpOpen(page);
   await page.keyboard.press('1');
+  await page.keyboard.press('Enter');
   await levelUpClosed(page);
   let build: RunBuild = await page.evaluate(() => window.__svan!.run!.build());
   expect(build.barrel.slice(0, 3)).toEqual([

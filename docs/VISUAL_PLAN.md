@@ -102,6 +102,29 @@ Each stage is one or a few commits on `visual-polish`, playable on its own.
 - [x] **Element auras** (`ui/moduleStyle.ts`, unit tested): Ember flames, Venom drips, Frost mist and glints, Thunder sparks and arcs; hybrids both parents' (Plasma = embers + arcs); grey modules a metal gleam. Stronger per level, halved with "Reduce effects"
 - [x] **Slotting in:** a new module drops into its chamber and locks with a clack (`lock`) and a puff; a replaced one pops out; an upgrade spins the cartridge and flares its aura; in a Mutation the parents lift out as the orbs and the hybrid slams in
 
+### V5d · Menu, pause and confirm-to-pick (2026-12-10, with the user)
+
+- [x] **Main menu:** a drawn Svaneti valley at dusk with parallax layers, towers with flickering windows, mist, falling leaves; a gold serif title; framed buttons with arrow-key focus
+- [x] **Pause:** a framed panel with the run so far and the same buttons
+- [x] **Select, then confirm** on level-up paths and cards and chest cards (Confirm button, Enter, or the same number again); drags still place at once
+
+### V5e · Market stall and gun select (2026-12-11, with the user)
+
+- [x] **Village market:** a stall with an awning, sign and counter over the valley; ware cards with drawn icons, level pips and a Buy button; Refund asks twice
+- [x] **Gun select:** a drawn side view of each gun, three comparison bars and the trait; full stats behind Details (Tab)
+
+### V5f · High scores and settings (2026-12-11, with the user)
+
+- [x] **High scores:** framed table, medal ranks for the top three, the best run glows
+- [x] **Settings:** framed rows, click-anywhere toggles with value pills, segment-bar volumes; same look over the pause menu
+
+### V5g · Results, build sheet, level-up and chest (2026-12-11, with the user)
+
+- [x] **Cards:** walnut plates with cut corners in their colour; serif text, gold titles, warm dims
+- [x] **Results:** valley behind, gold or red title, counting score, framed panels for the run, the gun and damage bars
+- [x] **Build sheet:** framed panels and a gold title; equipment frames warmed everywhere
+- [x] The old flat button is removed; every screen shares the framed look
+
 ## Testing
 
 - Unit tests for any pure helpers (decal scatter avoids obstacles and is deterministic for a seed; dusk grading curve).

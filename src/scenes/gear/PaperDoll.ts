@@ -9,6 +9,7 @@
  * Cosmetic only: constants in code.
  */
 import Phaser from 'phaser';
+import { Ornate } from '../../ui/theme';
 import { UiColors } from '../../config';
 import type { GameData, ItemSlotKind } from '../../data/types';
 import { itemName, slotName, type Equipment, type Item } from '../../systems/items';
@@ -21,8 +22,10 @@ import { drawGearIcon } from './gearArt';
 
 const FONT = 'system-ui, sans-serif';
 const OUTLINE = 0x0b0c0f;
-const PANEL = 0x16191e;
-const EMPTY = 0x3a404b;
+/** Frame colours: the warm walnut and gold of the framed screens (`ui/theme.ts`). */
+const PANEL = Ornate.plate;
+const EMPTY = 0x5a4630;
+const EMPTY_HOVER = 0x8a6a40;
 const SKIN = 0xe8b98f;
 const HAIR = 0x3b2a1e;
 const SHIRT = 0xd8d0c0;
@@ -91,7 +94,7 @@ function drawFrame(
   const g = scene.add.graphics();
   const ix = -w / 2 + iconSize / 2 + 8;
   // A dark well behind the icon.
-  g.fillStyle(0x0d0f12, 1).fillRoundedRect(
+  g.fillStyle(Ornate.ink, 1).fillRoundedRect(
     ix - iconSize / 2 - 3,
     -iconSize / 2 - 3,
     iconSize + 6,
@@ -238,7 +241,7 @@ export class PaperDoll {
         .setInteractive();
       box.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
         sfx.play('hover');
-        panel.setStrokeStyle(3, s.style ? lighten(color, 0.3) : 0x5b6270);
+        panel.setStrokeStyle(3, s.style ? lighten(color, 0.3) : EMPTY_HOVER);
         glow.setAlpha(s.style ? 0.8 : 0.3);
         highlight.clear();
         highlight.lineStyle(3, color, 0.9).lineBetween(ex, ey, ax, ay);

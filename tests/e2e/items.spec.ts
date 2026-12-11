@@ -26,7 +26,10 @@ test('a chest pauses the run and offers 3 gear choices; picking one equips it', 
   expect(choices.every((c) => c.kind === 'new')).toBe(true); // nothing worn yet: all new items
   await page.screenshot({ path: test.info().outputPath('chest.png') });
 
-  await page.keyboard.press('1');
+  await page.keyboard.press('1'); // selects
+  await page.waitForTimeout(150);
+  expect((await runState(page)).chestOpen, 'a selection alone takes nothing').toBe(true);
+  await page.keyboard.press('Enter');
   await chestClosed(page);
   const first = choices[0]!;
   const eq = await page.evaluate(() => window.__svan!.run!.equipment());
@@ -62,10 +65,12 @@ test('an item changes the stats; an upgrade raises its level', async ({ page }) 
     const slot = choices[up]!.slot;
     const level = (await page.evaluate(() => window.__svan!.run!.equipment()))[slot]!.level;
     await page.keyboard.press(String(up + 1));
+    await page.keyboard.press(String(up + 1)); // the same number again confirms
     await chestClosed(page);
     expect((await page.evaluate(() => window.__svan!.run!.equipment()))[slot]!.level).toBe(level + 1);
   } else {
     await page.keyboard.press('1');
+    await page.keyboard.press('Enter');
     await chestClosed(page);
   }
   expect(errors).toEqual([]);

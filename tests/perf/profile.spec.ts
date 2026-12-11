@@ -50,7 +50,7 @@ let enemyTarget = 0;
 /** Keep the fight going: refill to the target number of enemies. */
 async function topUp(page: Page): Promise<number> {
   // Kills drop scrap and level the player up, which pauses the run: pick a card and go on.
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     const s = await page.evaluate(() => window.__svan!.run!.state());
     if (!s.levelUpOpen && !s.chestOpen) break;
     await page.keyboard.press('1');

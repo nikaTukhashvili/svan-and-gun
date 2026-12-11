@@ -17,8 +17,9 @@ import {
   muzzleEffects,
   pathContents,
 } from '../ui/cardText';
-import { createButton } from '../ui/button';
 import { createCardFrame, type CardFrame } from '../ui/card';
+import { createMenuButton, type MenuButton } from '../ui/menuButton';
+import { Ornate, styleTitle, UiFonts } from '../ui/theme';
 import { dealIn, effectsIntensity, recordUiFx, shakeAllowed } from '../ui/juice';
 import { getGameData } from './gameData';
 import { sfxFor, type Sfx } from './audio/Sfx';
@@ -77,7 +78,7 @@ interface SlotRef {
 
 type PlaceCard = Extract<Card, { type: 'module' | 'muzzle' }>;
 
-const FONT = 'system-ui, sans-serif';
+const FONT = UiFonts.display;
 const CARD_W = 340;
 const CARD_H = 290;
 const CARD_Y = 270;
@@ -123,7 +124,9 @@ type SlotView = GunSlotView;
  * Gunsmith), then 1 of 3 cards from it (reroll stays in the path). Below: the gun, core → barrel
  * → muzzle.
  * The barrel and the muzzle are sets (where something sits changes nothing):
- * - An UPGRADE card (something the player owns) or a MUTATION applies on click (or its number).
+ * - A click or a number only SELECTS a path or card; Confirm (Enter, or the same number again)
+ *   takes it, so a stray click from the fight never picks. Dragging onto the gun takes it at once.
+ * - An UPGRADE card (something the player owns) or a MUTATION applies when confirmed.
  * - A NEW module or muzzle piece clicked goes into the first empty slot of its row. With the row
  *   full, the player picks the slot to replace (click or number; asks for confirmation).
  * - Any of them can also be DRAGGED onto its row; the slot under the pointer shows what happens.
@@ -160,6 +163,13 @@ export class LevelUpScene extends Phaser.Scene {
   private landing: { kind: FusionEvent['kind']; old: ModSlot | null } | null = null;
   /** The hand was picked from and left: redraws until the next choice leave it out. */
   private handGone = false;
+  /**
+   * The path or card picked out of the hand (index into `views`), waiting for Confirm, and the deal
+   * it belongs to. A click or a number only selects, so a stray click from the fight never picks.
+   */
+  private selected = -1;
+  private selectedDeal: string | null = null;
+  private confirmBtn: MenuButton | null = null;
 
   constructor() {
     super(SceneKeys.LevelUp);
@@ -180,6 +190,9 @@ export class LevelUpScene extends Phaser.Scene {
     this.skipAnim = null;
     this.handGone = false;
     this.landing = null;
+    this.selected = -1;
+    this.selectedDeal = null;
+    this.confirmBtn = null;
   }
 
   create(): void {
@@ -188,7 +201,7 @@ export class LevelUpScene extends Phaser.Scene {
     // The run hides the OS cursor behind its crosshair; cards need a visible pointer.
     this.input.setDefaultCursor('default');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.setDefaultCursor('none'));
-    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.72);
+    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x0a0608, 0.8);
     this.tweens.add({ targets: dim, alpha: { from: 0, to: 1 }, duration: 150 });
     this.root = this.add.container(0, 0);
     this.fx = this.add.container(0, 0).setDepth(20);
@@ -239,6 +252,7 @@ export class LevelUpScene extends Phaser.Scene {
     this.root.removeAll(true);
     this.views = [];
     this.viewCards = [];
+    this.confirmBtn = null;
     const cx = GAME_WIDTH / 2;
 
     if (this.placing) {
@@ -247,15 +261,20 @@ export class LevelUpScene extends Phaser.Scene {
       const how = 'An empty slot takes it; on another one it replaces it.';
       this.root.add(this.text(cx, 70, `Place ${t.name}`, 36, css(t.color), 'bold').setOrigin(0.5));
       this.root.add(
-        this.text(cx, 190, t.body, 18, UiColors.text).setOrigin(0.5).setWordWrapWidth(900).setAlign('center'),
+        this.text(cx, 190, t.body, 18, Ornate.cream).setOrigin(0.5).setWordWrapWidth(900).setAlign('center'),
       );
       this.root.add(
-        this.text(cx, 300, `Click ${where} (or press its number). ${how}`, 16, UiColors.textDim).setOrigin(
+        this.text(cx, 300, `Click ${where} (or press its number). ${how}`, 16, Ornate.creamDim).setOrigin(
           0.5,
         ),
       );
       this.root.add(
-        createButton(this, cx, 370, 'Back  [Esc]', () => this.cancelPlacing(), { width: 220, fontSize: 22 }),
+        createMenuButton(this, cx, 370, 'Back', () => this.cancelPlacing(), {
+          width: 220,
+          height: 46,
+          fontSize: 18,
+          hint: 'Esc',
+        }).root,
       );
     } else if (this.ctl.palette) {
       this.drawPalette(this.ctl.palette());
@@ -265,38 +284,87 @@ export class LevelUpScene extends Phaser.Scene {
       this.drawPaths();
     } else {
       const more = this.ctl.queuedAfter();
-      this.root.add(this.text(cx, 60, this.ctl.title(), 36, UiColors.accent, 'bold').setOrigin(0.5));
+      this.root.add(styleTitle(this.text(cx, 60, this.ctl.title(), 38, Ornate.cream, 'bold').setOrigin(0.5)));
       if (more > 0)
-        this.root.add(this.text(cx, 98, `${more} more after this`, 16, UiColors.textDim).setOrigin(0.5));
+        this.root.add(this.text(cx, 98, `${more} more after this`, 16, Ornate.creamDim).setOrigin(0.5));
       const cards = this.ctl.cards();
       cards.forEach((card, i) =>
         this.drawCard(card, cx + (i - (cards.length - 1) / 2) * (CARD_W + 30), CARD_Y, i),
       );
       const left = this.ctl.rerollsLeft();
       this.dealOnce(`hand|${more}|${left}|${JSON.stringify(cards)}`);
-      this.root.add(
-        createButton(this, cx, 450, `Reroll (${left})  [R]`, () => this.doReroll(), {
-          width: 260,
-          fontSize: 22,
-          enabled: left > 0,
-        }),
-      );
+      const reroll = createMenuButton(this, cx - 170, 450, `Reroll (${left})`, () => this.doReroll(), {
+        width: 240,
+        height: 48,
+        fontSize: 20,
+        hint: 'R',
+      });
+      reroll.setEnabled(left > 0);
+      this.root.add(reroll.root);
+      this.addConfirm(cx + 170, 450);
     }
+    this.restoreSelection();
     this.drawGun(barrel ?? this.ctl.build().barrel, flash);
+  }
+
+  /** The Confirm button under the hand: takes the selected path or card. */
+  private addConfirm(x: number, y: number): void {
+    this.confirmBtn = createMenuButton(this, x, y, 'Confirm', () => this.confirmSelected(), {
+      width: 240,
+      height: 48,
+      fontSize: 20,
+      hint: 'Enter',
+    });
+    this.root.add(this.confirmBtn.root);
+  }
+
+  /** Keep the selection through a redraw of the same deal; a new deal starts with none. */
+  private restoreSelection(): void {
+    if (this.selectedDeal !== this.dealtKey || this.selected >= this.views.length) this.selected = -1;
+    this.views.forEach((v, i) => v.setSelected(i === this.selected));
+    this.confirmBtn?.setEnabled(this.selected >= 0);
+  }
+
+  /** Select path or card `i` of the hand (a click or its number). Its number again confirms. */
+  private select(i: number): void {
+    if (this.animating || i < 0 || i >= this.views.length) return;
+    if (i === this.selected) return;
+    this.sfx.play('hover');
+    this.selected = i;
+    this.selectedDeal = this.dealtKey;
+    this.views.forEach((v, j) => v.setSelected(j === i));
+    this.confirmBtn?.setEnabled(true);
+  }
+
+  /** Take the selected path or card. */
+  private confirmSelected(): void {
+    if (this.animating || this.selected < 0) return;
+    const i = this.selected;
+    this.selected = -1;
+    this.selectedDeal = null;
+    if (this.ctl.path() === null) {
+      const path = this.ctl.paths()[i];
+      if (path) this.pickPath(path.id);
+      return;
+    }
+    const card = this.viewCards[i];
+    if (!card) return;
+    this.flight = true;
+    this.choose(card);
   }
 
   /** Step 1: pick a path. Each panel lists what its cards can be. */
   private drawPaths(): void {
     const cx = GAME_WIDTH / 2;
     const more = this.ctl.queuedAfter();
-    this.root.add(this.text(cx, 60, this.ctl.title(), 36, UiColors.accent, 'bold').setOrigin(0.5));
+    this.root.add(styleTitle(this.text(cx, 60, this.ctl.title(), 38, Ornate.cream, 'bold').setOrigin(0.5)));
     this.root.add(
       this.text(
         cx,
         98,
         more > 0 ? `Choose a path  ·  ${more} more after this` : 'Choose a path',
         16,
-        UiColors.textDim,
+        Ornate.creamDim,
       ).setOrigin(0.5),
     );
     const paths = this.ctl.paths();
@@ -306,12 +374,12 @@ export class LevelUpScene extends Phaser.Scene {
       const x = cx + (i - (paths.length - 1) / 2) * (w + 40);
       const color = parseInt(path.color.slice(1), 16);
       const frame = createCardFrame(this, x, CARD_Y + 5, w, h, color);
-      frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.pickPath(path.id));
+      frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.select(i));
       const top = -h / 2;
       frame.face.add([
         this.text(0, top + 22, `[${i + 1}]  PATH`, 13, path.color, 'bold').setOrigin(0.5),
         this.text(0, top + 60, path.name, 30, path.color, 'bold').setOrigin(0.5),
-        this.text(0, top + 100, path.description, 15, UiColors.text)
+        this.text(0, top + 100, path.description, 15, Ornate.cream)
           .setOrigin(0.5, 0)
           .setWordWrapWidth(w - 50)
           .setAlign('center'),
@@ -322,7 +390,7 @@ export class LevelUpScene extends Phaser.Scene {
             .map((l) => `•  ${l}`)
             .join('\n'),
           14,
-          UiColors.textDim,
+          Ornate.creamDim,
         )
           .setWordWrapWidth(w - 60)
           .setLineSpacing(6),
@@ -331,6 +399,7 @@ export class LevelUpScene extends Phaser.Scene {
       this.views.push(frame);
     });
     this.dealOnce(`paths|${more}`);
+    this.addConfirm(cx, CARD_Y + 5 + h / 2 + 42);
   }
 
   /** Deal the cards (or paths) on screen in, unless this exact hand was dealt already. */
@@ -358,14 +427,14 @@ export class LevelUpScene extends Phaser.Scene {
   /** Workbench: every module and muzzle piece as a draggable chip, grouped, plus Done. */
   private drawPalette(ids: readonly string[]): void {
     const cx = GAME_WIDTH / 2;
-    this.root.add(this.text(cx, 40, 'Workbench', 32, UiColors.accent, 'bold').setOrigin(0.5));
+    this.root.add(styleTitle(this.text(cx, 40, 'Workbench', 32, Ornate.cream, 'bold').setOrigin(0.5)));
     this.root.add(
       this.text(
         cx,
         76,
         'Drag modules onto the barrel and pieces onto the muzzle (as many as you like)  ·  drag one off the gun to remove it',
         15,
-        UiColors.textDim,
+        Ornate.creamDim,
       ).setOrigin(0.5),
     );
     const group = (id: string) => (isMuzzleId(this.gd, id) ? 'muzzle' : modDef(this.gd, id).family);
@@ -379,7 +448,12 @@ export class LevelUpScene extends Phaser.Scene {
       y += CHIP_H + 12;
     }
     this.root.add(
-      createButton(this, cx, 425, 'Done  [Esc]', () => this.closeScreen(), { width: 220, fontSize: 22 }),
+      createMenuButton(this, cx, 425, 'Done', () => this.closeScreen(), {
+        width: 220,
+        height: 46,
+        fontSize: 18,
+        hint: 'Esc',
+      }).root,
     );
   }
 
@@ -393,7 +467,7 @@ export class LevelUpScene extends Phaser.Scene {
       if (!this.drag)
         this.showTip(
           muzzle ? muzzleDescription(this.gd, id) : modDescription(this.gd, id, 1),
-          UiColors.textDim,
+          Ornate.creamDim,
         );
     });
     chip.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, (p: Phaser.Input.Pointer) => {
@@ -403,7 +477,7 @@ export class LevelUpScene extends Phaser.Scene {
         : { type: 'module', modId: id, family: modDef(this.gd, id).family, upgrades: false };
       this.drag = { kind: 'card', card, x0: p.x, y0: p.y, moved: false, ghost: null };
     });
-    this.root.add([chip, this.text(x, y, name, 14, UiColors.text, 'bold').setOrigin(0.5)]);
+    this.root.add([chip, this.text(x, y, name, 14, Ornate.cream, 'bold').setOrigin(0.5)]);
   }
 
   private drawCard(card: Card, x: number, y: number, index: number): void {
@@ -415,16 +489,16 @@ export class LevelUpScene extends Phaser.Scene {
     });
     const top = -CARD_H / 2;
     const hint = needsSlot(card)
-      ? `click, or drag onto the ${card.type === 'muzzle' ? 'muzzle' : 'barrel'}`
-      : 'click to take';
+      ? `click to select, or drag onto the ${card.type === 'muzzle' ? 'muzzle' : 'barrel'}`
+      : 'click to select, then Confirm';
     frame.face.add([
       this.text(0, top + 22, `[${index + 1}]  ${t.label}`, 13, css(t.color), 'bold').setOrigin(0.5),
-      this.text(0, top + 60, t.name, 26, UiColors.text, 'bold').setOrigin(0.5),
-      this.text(0, top + 98, t.body, 15, UiColors.text)
+      this.text(0, top + 60, t.name, 26, Ornate.cream, 'bold').setOrigin(0.5),
+      this.text(0, top + 98, t.body, 15, Ornate.cream)
         .setOrigin(0.5, 0)
         .setWordWrapWidth(CARD_W - 36)
         .setAlign('center'),
-      this.text(0, CARD_H / 2 - 18, hint, 12, UiColors.textDim).setOrigin(0.5),
+      this.text(0, CARD_H / 2 - 18, hint, 12, Ornate.creamDim).setOrigin(0.5),
     ]);
     this.root.add(frame.root);
     this.views.push(frame);
@@ -515,10 +589,10 @@ export class LevelUpScene extends Phaser.Scene {
           GAME_HEIGHT - 22,
           'Magazine: ' + perks.map((p) => `${p.name} ${levelText(this.gd, support[p.id]!)}`).join('  ·  '),
           14,
-          UiColors.textDim,
+          Ornate.creamDim,
         ).setOrigin(0.5),
       );
-    this.tip = this.text(GAME_WIDTH / 2, BARREL_Y + SLOT_H / 2 + 30, '', 16, UiColors.textDim, 'bold')
+    this.tip = this.text(GAME_WIDTH / 2, BARREL_Y + SLOT_H / 2 + 30, '', 16, Ornate.creamDim, 'bold')
       .setOrigin(0.5)
       .setStroke('#0b0c0f', 3);
     this.root.add(this.tip);
@@ -530,7 +604,7 @@ export class LevelUpScene extends Phaser.Scene {
       if (!this.drag) this.showSlotInfo(ref);
     });
     rect.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => {
-      if (!this.drag && this.confirmReplace === null) this.showTip('', UiColors.textDim);
+      if (!this.drag && this.confirmReplace === null) this.showTip('', Ornate.creamDim);
     });
     rect.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, (p: Phaser.Input.Pointer) => {
       if (this.animating) return;
@@ -652,14 +726,14 @@ export class LevelUpScene extends Phaser.Scene {
     }
     if (ref.kind === 'barrel') {
       const slot = build.barrel[ref.i] ?? null;
-      this.showTip(slot ? modDescription(this.gd, slot.id, slot.tier) : '', UiColors.textDim);
+      this.showTip(slot ? modDescription(this.gd, slot.id, slot.tier) : '', Ornate.creamDim);
       return;
     }
     const piece = build.muzzle[ref.i] ?? null;
     const total = muzzleEffects(this.ctl.pipeline().muzzle);
     const sum = [...total.up, ...total.down].join(', ');
     const own = piece ? muzzleDescription(this.gd, piece.id, piece.level) : 'Empty muzzle slot';
-    this.showTip(sum ? `${own}      Muzzle total: ${sum}` : own, UiColors.textDim);
+    this.showTip(sum ? `${own}      Muzzle total: ${sum}` : own, Ornate.creamDim);
   }
 
   private showWrongRow(type: Card['type']): void {
@@ -681,7 +755,7 @@ export class LevelUpScene extends Phaser.Scene {
       text += same(this.confirmReplace, { kind: 'barrel', i: slot })
         ? '   (click again to replace)'
         : '   (replaces it)';
-    this.showTip(text, replace ? UiColors.danger : fuse ? UiColors.accent : UiColors.text);
+    this.showTip(text, replace ? UiColors.danger : fuse ? Ornate.goldCss : Ornate.cream);
   }
 
   private showMuzzlePreview(ev: MuzzleEvent | null, slot: number): void {
@@ -694,7 +768,7 @@ export class LevelUpScene extends Phaser.Scene {
       text += same(this.confirmReplace, { kind: 'muzzle', i: slot }) ? '   (click again to replace)' : '';
     this.showTip(
       text,
-      ev.kind === 'replace' ? UiColors.danger : ev.kind === 'upgrade' ? UiColors.accent : UiColors.text,
+      ev.kind === 'replace' ? UiColors.danger : ev.kind === 'upgrade' ? Ornate.goldCss : Ornate.cream,
     );
   }
 
@@ -746,7 +820,7 @@ export class LevelUpScene extends Phaser.Scene {
     if (this.hoverSlot) this.highlight(this.hoverSlot, false);
     this.hoverSlot = over;
     if (!over) {
-      this.showTip('', UiColors.textDim);
+      this.showTip('', Ornate.creamDim);
       return;
     }
     this.highlight(over, true);
@@ -758,7 +832,7 @@ export class LevelUpScene extends Phaser.Scene {
       if (card.type === 'module' && over.kind === 'barrel')
         this.showPreview(this.ctl.previewPlace(over.i, card.modId), over.i);
       else if (card.type === 'mutation' && over.kind === 'barrel')
-        this.showTip(describeCard(this.gd, card).body.split('\n')[0]!, UiColors.accent);
+        this.showTip(describeCard(this.gd, card).body.split('\n')[0]!, Ornate.goldCss);
       else if (card.type === 'muzzle' && over.kind === 'muzzle')
         this.showMuzzlePreview(this.ctl.previewMuzzle(over.i, card.muzzleId), over.i);
       else this.showWrongRow(card.type);
@@ -777,8 +851,13 @@ export class LevelUpScene extends Phaser.Scene {
     if (!d.moved) {
       // A plain click.
       if (d.kind === 'card') {
-        this.flight = true;
-        this.choose(d.card);
+        const i = this.viewIndex(d.card);
+        // The workbench palette has no hand to select from; there a click still places.
+        if (i >= 0 && !this.ctl.palette) this.select(i);
+        else {
+          this.flight = true;
+          this.choose(d.card);
+        }
       } else this.showSlotInfo({ kind: d.kind === 'module' ? 'barrel' : 'muzzle', i: d.from });
       return;
     }
@@ -799,7 +878,7 @@ export class LevelUpScene extends Phaser.Scene {
           return;
         }
       }
-      this.showTip('', UiColors.textDim);
+      this.showTip('', Ornate.creamDim);
       return;
     }
     if (d.kind !== 'card') return;
@@ -829,16 +908,18 @@ export class LevelUpScene extends Phaser.Scene {
       if (e.key === 'Escape') this.closeScreen();
       return;
     }
+    // A number selects that path or card (the same number again confirms); Enter or Space confirms.
     const n = Number(e.key);
-    this.flight = true;
-    if (this.ctl.path() === null) {
-      const paths = this.ctl.paths();
-      if (n >= 1 && n <= paths.length) this.pickPath(paths[n - 1]!.id);
+    if (e.key === 'Enter' || e.key === ' ') {
+      if (this.selected >= 0) this.confirmBtn?.activate();
       return;
     }
-    const cards = this.ctl.cards();
-    if (n >= 1 && n <= cards.length) this.choose(cards[n - 1]!);
-    else if (e.key === 'r' || e.key === 'R') this.doReroll();
+    if (n >= 1 && n <= this.views.length) {
+      if (this.selected === n - 1) this.confirmBtn?.activate();
+      else this.select(n - 1);
+      return;
+    }
+    if (this.ctl.path() !== null && (e.key === 'r' || e.key === 'R')) this.doReroll();
   }
 
   private makeGhost(name: string, color: number): Phaser.GameObjects.Container {
@@ -1159,10 +1240,10 @@ export class LevelUpScene extends Phaser.Scene {
   private showMutationBanner(ev: Extract<FusionEvent, { kind: 'mutate' }>, color: number): void {
     const name = (id: string) => modDef(this.gd, id).name;
     const banner = this.add.container(GAME_WIDTH / 2, CARD_Y + 20, [
-      this.add.rectangle(0, 0, 560, 120, 0x111317, 0.92).setStrokeStyle(3, color),
-      this.text(0, -36, 'MUTATION', 15, UiColors.accent, 'bold').setOrigin(0.5),
+      this.add.rectangle(0, 0, 560, 120, Ornate.ink, 0.94).setStrokeStyle(3, color),
+      this.text(0, -36, 'MUTATION', 15, Ornate.goldCss, 'bold').setOrigin(0.5),
       this.text(0, 0, name(ev.result.id), 38, css(color), 'bold').setOrigin(0.5),
-      this.text(0, 36, `${name(ev.a.id)}  +  ${name(ev.b.id)}`, 15, UiColors.textDim).setOrigin(0.5),
+      this.text(0, 36, `${name(ev.a.id)}  +  ${name(ev.b.id)}`, 15, Ornate.creamDim).setOrigin(0.5),
     ]);
     this.fx.add(banner);
     banner.setScale(0.6).setAlpha(0);

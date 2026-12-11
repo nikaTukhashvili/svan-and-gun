@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH, SceneKeys, UiColors } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, SceneKeys } from '../config';
 import type { GameData } from '../data/types';
 import { itemSlotKind, type ChestChoice, type Equipment } from '../systems/items';
 import { createCardFrame, type CardFrame } from '../ui/card';
+import { createMenuButton, type MenuButton } from '../ui/menuButton';
+import { Ornate, styleTitle, UiFonts } from '../ui/theme';
 import { describeChoice, RARITY_COLORS } from '../ui/itemText';
 import { effectsIntensity, punch, recordUiFx } from '../ui/juice';
 import { sfxFor, type Sfx } from './audio/Sfx';
@@ -25,12 +27,14 @@ export interface ChestController {
   close(): void;
 }
 
-const FONT = 'system-ui, sans-serif';
+const FONT = UiFonts.display;
 const CARD_W = 360;
 const CARD_H = 400;
 const CARD_Y = 330;
 const CARD_GAP = 30;
 const DOLL_Y = 612;
+/** The Confirm button, under the equipment strip. */
+const CONFIRM_Y = 680;
 const css = (c: number) => '#' + c.toString(16).padStart(6, '0');
 /** Cards flip open one after another. */
 const FLIP_MS = 220;
@@ -43,7 +47,8 @@ const SPARKLE_MS = 420;
 /**
  * Chest (GDD: Opening a chest): the run is paused and 3 gear choices are shown, each a new item
  * (with a compare view against what is worn in that slot) or an upgrade of a worn item. Keys 1–3
- * or click. Below: what the Svan wears now.
+ * or click select a card, Confirm (Enter, or the same key again) takes it. Below: what the Svan
+ * wears now.
  */
 export class ChestScene extends Phaser.Scene {
   private ctl!: ChestController;
@@ -56,6 +61,9 @@ export class ChestScene extends Phaser.Scene {
   private sparkle: Phaser.Time.TimerEvent | null = null;
   /** A pick is playing out: input waits. */
   private animating = false;
+  /** The card picked out, waiting for Confirm (a click or a number only selects). */
+  private selected = -1;
+  private confirmBtn: MenuButton | null = null;
 
   constructor() {
     super(SceneKeys.Chest);
@@ -66,6 +74,8 @@ export class ChestScene extends Phaser.Scene {
     this.cards = [];
     this.sparkle = null;
     this.animating = false;
+    this.selected = -1;
+    this.confirmBtn = null;
   }
 
   create(): void {
@@ -73,7 +83,7 @@ export class ChestScene extends Phaser.Scene {
     this.sfx = sfxFor(this.game);
     this.input.setDefaultCursor('default');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.setDefaultCursor('none'));
-    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.75);
+    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x0a0608, 0.8);
     this.tweens.add({ targets: dim, alpha: { from: 0, to: 1 }, duration: 150 });
     this.root = this.add.container(0, 0);
     this.particles = new Particles(this, effectsIntensity(this, REDUCED_INTENSITY), 30);
@@ -89,27 +99,36 @@ export class ChestScene extends Phaser.Scene {
     this.render();
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
       if (this.animating) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (this.selected >= 0) this.confirmBtn?.activate();
+        return;
+      }
+      // A number selects that card; the same number again confirms.
       const n = Number(e.key);
-      if (n >= 1 && n <= this.ctl.choices().length) this.choose(n - 1);
+      if (n >= 1 && n <= this.ctl.choices().length) {
+        if (this.selected === n - 1) this.confirmBtn?.activate();
+        else this.select(n - 1);
+      }
     });
   }
 
   private render(): void {
     this.root.removeAll(true);
     this.cards = [];
+    this.selected = -1;
     this.sparkle?.remove(false);
     const queued = this.ctl.queuedAfter();
     this.root.add(
-      this.text(GAME_WIDTH / 2, 38, this.ctl.title(), 34, UiColors.accent, 'bold').setOrigin(0.5),
+      styleTitle(this.text(GAME_WIDTH / 2, 38, this.ctl.title(), 36, Ornate.cream, 'bold').setOrigin(0.5)),
     );
     this.root.add(
       this.text(
         GAME_WIDTH / 2,
         80,
-        'Pick one: a new item, or an upgrade for one you wear' +
+        'Pick one, then Confirm: a new item, or an upgrade for one you wear' +
           (queued > 0 ? `   ·   ${queued} more after this` : ''),
         16,
-        UiColors.textDim,
+        Ornate.creamDim,
       ).setOrigin(0.5),
     );
 
@@ -121,46 +140,57 @@ export class ChestScene extends Phaser.Scene {
 
     this.flipIn();
     this.drawDoll();
-    this.root.add(
-      this.text(GAME_WIDTH / 2, GAME_HEIGHT - 22, '1–3 or click to choose', 15, UiColors.textDim).setOrigin(
-        0.5,
-      ),
-    );
+    this.confirmBtn = createMenuButton(this, GAME_WIDTH / 2, CONFIRM_Y, 'Confirm', () => this.confirm(), {
+      width: 260,
+      height: 44,
+      fontSize: 19,
+      hint: 'Enter',
+    });
+    this.confirmBtn.setEnabled(false);
+    this.root.add(this.confirmBtn.root);
+  }
+
+  private select(index: number): void {
+    if (this.animating || index === this.selected || !this.cards[index]) return;
+    this.sfx.play('hover');
+    this.selected = index;
+    this.cards.forEach((c, i) => c.frame.setSelected(i === index));
+    this.confirmBtn?.setEnabled(true);
+  }
+
+  private confirm(): void {
+    if (this.animating || this.selected < 0) return;
+    this.choose(this.selected);
   }
 
   private drawCard(choice: ChestChoice, x: number, index: number): void {
     const t = describeChoice(this.gd, this.ctl.equipment(), choice);
     const color = RARITY_COLORS[t.rarity];
     const top = -CARD_H / 2;
-    const frame = createCardFrame(this, x, CARD_Y, CARD_W, CARD_H, color, {
-      fill: 0x1a1d23,
-      hoverFill: 0x232832,
-    });
-    frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
-      if (!this.animating) this.choose(index);
-    });
+    const frame = createCardFrame(this, x, CARD_Y, CARD_W, CARD_H, color);
+    frame.root.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.select(index));
     this.root.add(frame.root);
     this.cards.push({ frame, color, rarity: t.rarity });
     const add = (o: Phaser.GameObjects.GameObject) => frame.face.add(o);
-    add(this.text(-CARD_W / 2 + 14, top + 14, `${index + 1}`, 16, UiColors.textDim, 'bold'));
+    add(this.text(-CARD_W / 2 + 14, top + 14, `${index + 1}`, 16, Ornate.creamDim, 'bold'));
     // The piece's icon in the header, in its rarity colour.
     const item = choice.kind === 'new' ? choice.item : this.ctl.equipment()[choice.slot];
     if (item) {
       const icon = this.add.graphics();
-      icon.fillStyle(0x0d0f12, 1).fillRoundedRect(CARD_W / 2 - 54, top + 12, 42, 42, 6);
+      icon.fillStyle(Ornate.ink, 1).fillRoundedRect(CARD_W / 2 - 54, top + 12, 42, 42, 6);
       drawGearIcon(icon, itemSlotKind(this.gd, item.id), CARD_W / 2 - 33, top + 33, 34, color);
       add(icon);
     }
     add(this.text(0, top + 24, t.label, 13, css(color), 'bold').setOrigin(0.5));
     add(
-      this.text(0, top + 56, t.name, 22, UiColors.text, 'bold')
+      this.text(0, top + 56, t.name, 22, Ornate.cream, 'bold')
         .setOrigin(0.5)
         .setWordWrapWidth(CARD_W - 24)
         .setAlign('center'),
     );
     let y = top + 92;
     for (const l of t.lines) {
-      const line = this.text(0, y, l.text, 15, l.color ?? UiColors.text)
+      const line = this.text(0, y, l.text, 15, l.color ?? Ornate.cream)
         .setOrigin(0.5, 0)
         .setWordWrapWidth(CARD_W - 28)
         .setAlign('center');
@@ -170,9 +200,13 @@ export class ChestScene extends Phaser.Scene {
 
     // Compare view: what this replaces (it is salvaged into scrap).
     const cmpTop = top + CARD_H - 120;
-    add(this.add.rectangle(0, cmpTop + 56, CARD_W - 20, 108, 0x111317, 1).setStrokeStyle(1, 0x3a404b));
+    add(
+      this.add
+        .rectangle(0, cmpTop + 56, CARD_W - 20, 108, Ornate.ink, 0.85)
+        .setStrokeStyle(1, Ornate.goldDark),
+    );
     if (choice.kind === 'upgrade') {
-      add(this.text(0, cmpTop + 56, 'Upgrades an item you wear', 13, UiColors.textDim).setOrigin(0.5));
+      add(this.text(0, cmpTop + 56, 'Upgrades an item you wear', 13, Ornate.creamDim).setOrigin(0.5));
     } else if (t.replaces) {
       add(this.text(0, cmpTop + 10, `REPLACES  ${t.replaces.name}`, 12, '#ff9a8b', 'bold').setOrigin(0.5, 0));
       add(
@@ -181,7 +215,7 @@ export class ChestScene extends Phaser.Scene {
           cmpTop + 30,
           t.replaces.lines.join('\n') + '\n(salvaged into scrap)',
           13,
-          UiColors.textDim,
+          Ornate.creamDim,
         )
           .setOrigin(0.5, 0)
           .setAlign('center')
@@ -236,6 +270,7 @@ export class ChestScene extends Phaser.Scene {
   private choose(index: number): void {
     this.sfx.play('select');
     this.animating = true;
+    this.confirmBtn?.root.disableInteractive();
     this.sparkle?.remove(false);
     this.cards.forEach(({ frame, color }, i) => {
       const r = frame.root;

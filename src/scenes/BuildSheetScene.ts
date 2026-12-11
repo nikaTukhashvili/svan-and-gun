@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH, SceneKeys, UiColors } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, SceneKeys } from '../config';
 import type { RunBuild } from '../systems/build';
 import type { Equipment } from '../systems/items';
 import type { BarrelLayout } from '../systems/modPipeline';
-import { createButton } from '../ui/button';
+import { createMenuButton } from '../ui/menuButton';
+import { drawPanel, Ornate, styleTitle, UiFonts } from '../ui/theme';
 import { effectsIntensity } from '../ui/juice';
 import { REDUCED_INTENSITY } from './fx/Particles';
 import { getGameData } from './gameData';
@@ -32,7 +33,7 @@ export interface BuildSheetData {
   close: () => void;
 }
 
-const FONT = 'system-ui, sans-serif';
+const FONT = UiFonts.display;
 const GUN_Y = 610;
 const GUN_H = 64;
 
@@ -55,23 +56,33 @@ export class BuildSheetScene extends Phaser.Scene {
   create(): void {
     this.input.setDefaultCursor('default');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.input.setDefaultCursor('none'));
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x0b0d10, 0.96);
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x0a0608, 0.95);
+    // Framed panels: equipment, stats and damage, gear and orbs, and the gun along the bottom.
+    const panels = this.add.graphics();
+    drawPanel(panels, 250, 292, 476, 452);
+    drawPanel(panels, 646, 292, 300, 452);
+    drawPanel(panels, 1034, 292, 440, 452);
+    drawPanel(panels, GAME_WIDTH / 2, GUN_Y - 10, 1240, 150);
 
-    this.text(GAME_WIDTH / 2, 40, 'BUILD', 34, UiColors.accent, 'bold').setOrigin(0.5);
+    styleTitle(
+      this.text(GAME_WIDTH / 2, 36, 'Build', 34, Ornate.cream, 'bold')
+        .setOrigin(0.5)
+        .setLetterSpacing(4),
+    );
 
-    this.drawEquipment(230, 100);
+    this.drawEquipment(250, 100);
 
-    this.title(450, 90, 'STATS (base → now)');
-    const statsEnd = this.column(450, 118, this.sheet.stats, '', 10);
-    this.title(450, statsEnd + 12, 'DAMAGE');
-    this.column(450, statsEnd + 36, this.sheet.damage, 'No damage yet.', 6, 13, 320);
+    this.title(512, 90, 'STATS (base → now)');
+    const statsEnd = this.column(512, 118, this.sheet.stats, '', 10);
+    this.title(512, statsEnd + 12, 'DAMAGE');
+    this.column(512, statsEnd + 36, this.sheet.damage, 'No damage yet.', 6, 13, 268);
 
-    this.title(800, 90, 'GEAR');
-    const gearEnd = this.column(800, 114, this.sheet.gear, 'Nothing yet: open chests.', 4, 13, 450);
-    this.title(800, gearEnd + 12, 'FISSION');
-    const fissionEnd = this.column(800, gearEnd + 36, this.sheet.fission, 'No orbs yet.', 4, 13, 450);
-    this.title(800, fissionEnd + 12, 'MAGAZINE WORK');
-    this.column(800, fissionEnd + 36, this.sheet.support, 'None yet.', 4, 13, 450);
+    this.title(838, 90, 'GEAR');
+    const gearEnd = this.column(838, 114, this.sheet.gear, 'Nothing yet: open chests.', 4, 13, 396);
+    this.title(838, gearEnd + 12, 'FISSION');
+    const fissionEnd = this.column(838, gearEnd + 36, this.sheet.fission, 'No orbs yet.', 4, 13, 396);
+    this.title(838, fissionEnd + 12, 'MAGAZINE WORK');
+    this.column(838, fissionEnd + 36, this.sheet.support, 'None yet.', 4, 13, 396);
 
     this.drawGun();
 
@@ -83,14 +94,19 @@ export class BuildSheetScene extends Phaser.Scene {
       this.sheet.close();
     };
     // A button as well as the keys: on a phone there is no C or Esc.
-    createButton(this, GAME_WIDTH / 2, GAME_HEIGHT - 28, 'Close  [C]', close, { width: 200, fontSize: 18 });
+    createMenuButton(this, GAME_WIDTH / 2, GAME_HEIGHT - 22, 'Close', close, {
+      width: 200,
+      height: 36,
+      fontSize: 16,
+      hint: 'C',
+    });
     this.input.keyboard?.once('keydown-C', close);
     this.input.keyboard?.once('keydown-ESC', close);
   }
 
   /** Paper doll: the Svan dressed in what he wears, a frame per slot around him (`PaperDoll`). */
   private drawEquipment(cx: number, top: number): void {
-    this.title(40, top - 10, 'EQUIPMENT');
+    this.title(30, top - 10, 'EQUIPMENT');
     new PaperDoll(this, getGameData(this), {
       cx,
       top,
@@ -102,7 +118,7 @@ export class BuildSheetScene extends Phaser.Scene {
   /** The gun as on the level-up screen (`GunView`), without interaction, its auras running. */
   private drawGun(): void {
     const { name, build, layout, strength } = this.sheet.gun;
-    this.title(40, GUN_Y - GUN_H / 2 - 58, `GUN  ·  ${name}`);
+    this.title(44, GUN_Y - 76, `GUN  ·  ${name.toUpperCase()}`);
     const gun = new GunView(
       this,
       getGameData(this),
@@ -126,7 +142,7 @@ export class BuildSheetScene extends Phaser.Scene {
   }
 
   private title(x: number, y: number, s: string): Phaser.GameObjects.Text {
-    return this.text(x, y, s, 14, UiColors.textDim, 'bold');
+    return this.text(x, y, s, 13, Ornate.goldCss, 'bold').setLetterSpacing(2);
   }
 
   /** Lines one under another (`gap` px between them, wrapped at `wrap`); returns the y below the last. */
@@ -139,9 +155,9 @@ export class BuildSheetScene extends Phaser.Scene {
     size = 15,
     wrap = 0,
   ): number {
-    const all = lines.length === 0 ? (empty ? [{ text: empty, color: UiColors.textDim }] : []) : lines;
+    const all = lines.length === 0 ? (empty ? [{ text: empty, color: Ornate.creamDim }] : []) : lines;
     for (const l of all) {
-      const t = this.text(x, y, l.text, size, l.color ?? UiColors.text);
+      const t = this.text(x, y, l.text, size, l.color ?? Ornate.cream);
       if (wrap > 0) t.setWordWrapWidth(wrap);
       y += t.height + gap;
     }

@@ -11,12 +11,12 @@ What we are working on, what comes next, and what is parked. What already change
 | Phase | **1: Free Roam demo**, built and in playtesting (Gate 1 not passed yet) |
 | Live build | https://nikatukhashvili.github.io/svan-and-gun/ (deploys from `main`) |
 | Working branch | `visual-polish` (merged to `main` 2026-12-10 with `declutter-fission`, live for friends' playtest; V3 and V4 still to do) |
-| Tests | 307 unit · e2e specs pass one file at a time |
-| Last updated | 2026-12-10 (V5 UI juice, V5b drawn gun, V5c equipment doll on `visual-polish`, uncommitted) |
+| Tests | 314 unit · e2e specs pass one file at a time |
+| Last updated | 2026-12-11 (V5d–V5g: menu, pause, market, gun select, high scores, settings, results, build sheet and cards restyled, confirm-to-pick; committed on `visual-polish`) |
 
 ## Now
 
-- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations, V1 the valley, V2 creatures + the Svan, V5 UI juice, V5b the drawn gun and V5c the equipment doll done (user to playtest the feel); next V3 combat VFX, V4 boss moments. Check the valley's frame rate on a phone (off-screen decoration is now culled; the remaining weak-hardware cost is the full-screen ground and mood layers, measure with `tests/perf/profile.spec.ts`; e2e boots with `?lite` and waits on game time, see `tests/e2e/helpers.ts`). Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
+- [~] **Visual polish: enemies, background, VFX** (branch `visual-polish`). Plan and stages in [VISUAL_PLAN.md](VISUAL_PLAN.md): V0 foundations, V1 the valley, V2 creatures + the Svan, V5 UI juice, V5b the drawn gun, V5c the equipment doll and V5d the menu/pause restyle with confirm-to-pick, V5e the market stall and gun select, V5f high scores and settings, V5g results, build sheet, level-up and chest done (every screen now shares one look) (user to playtest the feel); next V3 combat VFX, V4 boss moments. Check the valley's frame rate on a phone (off-screen decoration is now culled; the remaining weak-hardware cost is the full-screen ground and mood layers, measure with `tests/perf/profile.spec.ts`; e2e boots with `?lite` and waits on game time, see `tests/e2e/helpers.ts`). Decided 2026-12-10: autumn dusk mood, procedural (no image files), juicy by default with a "Reduce effects" switch.
 
 ## Next: close Phase 1
 
