@@ -12,6 +12,10 @@ Live build: https://nikatukhashvili.github.io/svan-and-gun/
 
 ## Unreleased
 
+Nothing yet.
+
+## 2026-12-11
+
 ### Results, build sheet, level-up and chest screens in the framed style (VISUAL_PLAN V5g)
 
 The user asked to finish the visual polish on every remaining old screen, so the whole game shares one look.

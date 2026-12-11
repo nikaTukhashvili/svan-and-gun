@@ -10,9 +10,9 @@ What we are working on, what comes next, and what is parked. What already change
 |---|---|
 | Phase | **1: Free Roam demo**, built and in playtesting (Gate 1 not passed yet) |
 | Live build | https://nikatukhashvili.github.io/svan-and-gun/ (deploys from `main`) |
-| Working branch | `visual-polish` (merged to `main` 2026-12-10 with `declutter-fission`, live for friends' playtest; V3 and V4 still to do) |
+| Working branch | `visual-polish` (merged to `main` 2026-12-11 with the V5d–V5g screen polish, live for friends' playtest; V3 and V4 still to do) |
 | Tests | 314 unit · e2e specs pass one file at a time |
-| Last updated | 2026-12-11 (V5d–V5g: menu, pause, market, gun select, high scores, settings, results, build sheet and cards restyled, confirm-to-pick; committed on `visual-polish`) |
+| Last updated | 2026-12-11 (V5d–V5g: menu, pause, market, gun select, high scores, settings, results, build sheet and cards restyled, confirm-to-pick; merged to `main` and deployed) |
 
 ## Now
 
